@@ -1,0 +1,243 @@
+import 'package:create_flutter_app/config.dart';
+import 'package:create_flutter_app/templates.dart';
+
+/// Describes a pub package dependency and its optional version constraint.
+class PackageSpec {
+  /// The bare pub package name (e.g., `flex_color_scheme`).
+  final String name;
+
+  /// Optional version constraint (e.g., `^8.2.0`).
+  final String? constraint;
+
+  /// Whether this dependency belongs under `dev_dependencies`.
+  final bool isDev;
+
+  /// Creates a [PackageSpec].
+  const PackageSpec(this.name, {this.constraint, this.isDev = false});
+
+  /// Returns the argument string passed to `flutter pub add`.
+  String get pubAddSpec => constraint == null ? name : '$name:$constraint';
+}
+
+/// Centralized package version pins used by generated Flutter projects.
+abstract final class PackageVersions {
+  /// `provider` runtime dependency.
+  static const PackageSpec provider = PackageSpec(
+    'provider',
+    constraint: '^6.1.0',
+  );
+
+  /// `flutter_riverpod` runtime dependency.
+  static const PackageSpec flutterRiverpod = PackageSpec('flutter_riverpod');
+
+  /// `flutter_bloc` runtime dependency.
+  static const PackageSpec flutterBloc = PackageSpec('flutter_bloc');
+
+  /// `go_router` runtime dependency.
+  static const PackageSpec goRouter = PackageSpec('go_router');
+
+  /// `auto_route` runtime dependency.
+  static const PackageSpec autoRoute = PackageSpec('auto_route');
+
+  /// `auto_route_generator` dev dependency.
+  static const PackageSpec autoRouteGenerator = PackageSpec(
+    'auto_route_generator',
+    isDev: true,
+  );
+
+  /// `build_runner` dev dependency.
+  static const PackageSpec buildRunner = PackageSpec(
+    'build_runner',
+    constraint: '^2.4.0',
+    isDev: true,
+  );
+
+  /// `flex_color_scheme` pinned to v8 so generated apps on Flutter 3.47+
+  /// resolve v8.4.0 (`package:flutter/material.dart`) rather than v9.0.0
+  /// (`package:material_ui`).
+  static const PackageSpec flexColorScheme = PackageSpec(
+    'flex_color_scheme',
+    constraint: '^8.2.0',
+  );
+
+  /// `shared_preferences` runtime dependency.
+  static const PackageSpec sharedPreferences = PackageSpec(
+    'shared_preferences',
+    constraint: '^2.3.0',
+  );
+
+  /// `flutter_dotenv` runtime dependency.
+  static const PackageSpec flutterDotEnv = PackageSpec('flutter_dotenv');
+}
+
+/// Standard `lib/` directories created in every scaffolded project.
+const List<String> standardProjectDirectories = [
+  'lib/features',
+  'lib/models',
+  'lib/services',
+  'lib/utils',
+  'lib/constants',
+];
+
+/// Returns all [PackageSpec]s (runtime and dev) selected by [config].
+List<PackageSpec> selectedPackageSpecs(Config config) {
+  final specs = <PackageSpec>[];
+
+  switch (config.stateManagement) {
+    case StateManagementOption.none:
+      break;
+    case StateManagementOption.provider:
+      specs.add(PackageVersions.provider);
+    case StateManagementOption.riverpod:
+      specs.add(PackageVersions.flutterRiverpod);
+    case StateManagementOption.bloc:
+      specs.add(PackageVersions.flutterBloc);
+  }
+
+  switch (config.routing) {
+    case RoutingOption.none:
+      break;
+    case RoutingOption.goRouter:
+      specs.add(PackageVersions.goRouter);
+    case RoutingOption.autoRoute:
+      specs.add(PackageVersions.autoRoute);
+      specs.add(PackageVersions.autoRouteGenerator);
+      specs.add(PackageVersions.buildRunner);
+  }
+
+  if (config.useFlexColorScheme) {
+    specs.add(PackageVersions.flexColorScheme);
+  }
+  if (config.createLocalStorageService) {
+    specs.add(PackageVersions.sharedPreferences);
+  }
+  if (config.initializeDotEnv) {
+    specs.add(PackageVersions.flutterDotEnv);
+  }
+
+  return specs;
+}
+
+/// Returns all bare package names (runtime and dev) selected by [config].
+List<String> selectedPackageNames(Config config) => [
+  for (final spec in selectedPackageSpecs(config)) spec.name,
+];
+
+/// Single source of truth describing everything that scaffolding a [Config]
+/// will install, write, modify, and run.
+class ScaffoldPlan {
+  /// Pub-add specs for runtime `dependencies`.
+  final List<String> runtimeDependencies;
+
+  /// Pub-add specs for `dev_dependencies`.
+  final List<String> devDependencies;
+
+  /// Whether `dart run build_runner build --delete-conflicting-outputs` must
+  /// run after generating files.
+  final bool runsBuildRunner;
+
+  /// Map of project-relative forward-slash paths to generated file contents.
+  final Map<String, String> filesToWrite;
+
+  /// Project-relative paths of existing files created by `flutter create` that
+  /// will be patched.
+  final List<String> filesToModify;
+
+  /// Standard `lib/` directories created for every project.
+  final List<String> standardDirectories;
+
+  /// Subset of [standardDirectories] that receive no generated files in
+  /// [filesToWrite] and therefore get a `.gitkeep` file.
+  final List<String> emptyDirectoriesForGitkeep;
+
+  /// Creates a [ScaffoldPlan].
+  const ScaffoldPlan({
+    required this.runtimeDependencies,
+    required this.devDependencies,
+    required this.runsBuildRunner,
+    required this.filesToWrite,
+    required this.filesToModify,
+    required this.standardDirectories,
+    required this.emptyDirectoriesForGitkeep,
+  });
+}
+
+/// Builds the complete [ScaffoldPlan] for [config].
+ScaffoldPlan buildScaffoldPlan(Config config) {
+  final specs = selectedPackageSpecs(config);
+  final runtimeDependencies = <String>[
+    for (final spec in specs)
+      if (!spec.isDev) spec.pubAddSpec,
+  ];
+  final devDependencies = <String>[
+    for (final spec in specs)
+      if (spec.isDev) spec.pubAddSpec,
+  ];
+
+  final filesToWrite = <String, String>{
+    'lib/main.dart': buildMainDart(config),
+    'lib/home_page.dart': buildHomePageDart(config),
+    'test/widget_test.dart': buildWidgetTestDart(config),
+    'lib/constants/colors.dart': Templates.colorsContent,
+    'lib/constants/assets.dart': Templates.assetsContent,
+  };
+
+  if (config.useFlexColorScheme) {
+    filesToWrite['lib/constants/theme.dart'] = Templates.appThemeContent;
+  }
+
+  switch (config.stateManagement) {
+    case StateManagementOption.none:
+      break;
+    case StateManagementOption.provider:
+      filesToWrite['lib/providers/counter_provider.dart'] =
+          StateManagementTemplates.counterProviderContent;
+    case StateManagementOption.riverpod:
+      filesToWrite['lib/providers/counter_notifier.dart'] =
+          StateManagementTemplates.counterNotifierContent;
+    case StateManagementOption.bloc:
+      filesToWrite['lib/cubits/counter_cubit.dart'] =
+          StateManagementTemplates.counterCubitContent;
+  }
+
+  switch (config.routing) {
+    case RoutingOption.none:
+      break;
+    case RoutingOption.goRouter:
+      filesToWrite['lib/router/router.dart'] = Templates.goRouterContent;
+      filesToWrite['lib/router/routes.dart'] = Templates.routeNames;
+    case RoutingOption.autoRoute:
+      filesToWrite['lib/router/router.dart'] = Templates.autoRouterContent;
+  }
+
+  if (config.initializeSizeUtils) {
+    filesToWrite['lib/utils/size_utils.dart'] = Templates.sizeUtilsContent;
+  }
+
+  if (config.createLocalStorageService) {
+    filesToWrite['lib/services/local_storage_service.dart'] =
+        Templates.localStorageServiceContent;
+  }
+
+  final filesToModify = <String>[];
+  if (config.initializeDotEnv) {
+    filesToWrite['.env'] = Templates.dotEnvContent;
+    filesToWrite['.env.example'] = Templates.dotEnvExampleContent;
+    filesToModify.addAll(['pubspec.yaml', '.gitignore']);
+  }
+
+  final emptyDirectoriesForGitkeep = <String>[
+    for (final dir in standardProjectDirectories)
+      if (!filesToWrite.keys.any((path) => path.startsWith('$dir/'))) dir,
+  ];
+
+  return ScaffoldPlan(
+    runtimeDependencies: runtimeDependencies,
+    devDependencies: devDependencies,
+    runsBuildRunner: config.routing == RoutingOption.autoRoute,
+    filesToWrite: filesToWrite,
+    filesToModify: filesToModify,
+    standardDirectories: standardProjectDirectories,
+    emptyDirectoriesForGitkeep: emptyDirectoriesForGitkeep,
+  );
+}

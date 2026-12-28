@@ -70,6 +70,11 @@ class Logger {
     if (!verbose) return;
     _err.writeln(_colorize('[DEBUG] $message', '35', useColorErr));
   }
+
+  /// Writes a plain line to [out] without any prefix or ANSI styling.
+  void plain(String message) {
+    _out.writeln(message);
+  }
 }
 
 /// The default process-wide [Logger] instance used by top-level log helpers.
