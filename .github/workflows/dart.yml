@@ -9,19 +9,32 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        sdk: ["3.7.2", "stable"]
 
     steps:
       - uses: actions/checkout@v4
       - uses: dart-lang/setup-dart@v1
         with:
-          sdk: stable
+          sdk: ${{ matrix.sdk }}
       - name: Install dependencies
         run: dart pub get
       - name: Verify formatting
-        run: dart format --set-exit-if-changed .
+        if: matrix.sdk == 'stable'
+        run: dart format --output=none --set-exit-if-changed .
       - name: Analyze project source
         run: dart analyze --fatal-infos
       - name: Run tests
         run: dart test
+      - name: Publish dry run
+        if: matrix.sdk == 'stable'
+        run: dart pub publish --dry-run
       - name: Compile binary (smoke test)
-        run: dart compile exe bin/create_flutter_app.dart -o /tmp/create_flutter_app
+        if: matrix.sdk == 'stable'
+        run: |
+          dart compile exe bin/create_flutter_app.dart -o /tmp/create_flutter_app
+          /tmp/create_flutter_app --version
+          /tmp/create_flutter_app --help
+          /tmp/create_flutter_app demo_app --dry-run -y --state-management riverpod --routing auto-route --flex-color-scheme --local-storage --size-utils --dotenv
+          rm -f /tmp/create_flutter_app
