@@ -1,6 +1,30 @@
+import 'dart:io';
+
 import 'package:create_flutter_app/cli.dart';
 import 'package:create_flutter_app/config.dart';
+import 'package:create_flutter_app/logger.dart';
+import 'package:create_flutter_app/src/exceptions.dart';
+import 'package:create_flutter_app/src/prompt_io.dart';
+import 'package:create_flutter_app/version.dart';
 import 'package:test/test.dart';
+
+StdPromptIO _makePromptIO(
+  List<String?> inputs, {
+  StringBuffer? out,
+  StringBuffer? err,
+  bool isInteractive = true,
+}) {
+  var index = 0;
+  return StdPromptIO(
+    readLine: () {
+      if (index >= inputs.length) return null;
+      return inputs[index++];
+    },
+    out: out ?? StringBuffer(),
+    err: err ?? StringBuffer(),
+    isInteractive: isInteractive,
+  );
+}
 
 void main() {
   // ---------------------------------------------------------------------------
@@ -12,6 +36,13 @@ void main() {
       expect(validateProjectName('hello'), isNull);
       expect(validateProjectName('app123'), isNull);
       expect(validateProjectName('my_cool_app_2'), isNull);
+    });
+
+    test('accepts non-keyword identifiers removed from _dartKeywords', () {
+      expect(validateProjectName('function'), isNull);
+      expect(validateProjectName('type'), isNull);
+      expect(validateProjectName('when'), isNull);
+      expect(validateProjectName('of'), isNull);
     });
 
     test('rejects empty string', () {
@@ -41,12 +72,14 @@ void main() {
       expect(validateProjectName('my.project'), isNotNull);
     });
 
-    test('rejects reserved Dart keywords', () {
+    test('rejects reserved Dart keywords and forbidden package names', () {
       expect(validateProjectName('class'), isNotNull);
       expect(validateProjectName('import'), isNotNull);
       expect(validateProjectName('main'), isNotNull);
       expect(validateProjectName('abstract'), isNotNull);
       expect(validateProjectName('void'), isNotNull);
+      expect(validateProjectName('flutter'), isNotNull);
+      expect(validateProjectName('dart'), isNotNull);
     });
 
     test('rejects names longer than 64 characters', () {
@@ -60,31 +93,48 @@ void main() {
     });
   });
 
+  group('validateProjectNameForDependencies', () {
+    test('returns null when name does not collide', () {
+      expect(
+        validateProjectNameForDependencies('my_app', ['provider', 'go_router']),
+        isNull,
+      );
+    });
+
+    test('returns error message when name collides with dependency', () {
+      final err = validateProjectNameForDependencies('provider', ['provider']);
+      expect(err, isNotNull);
+      expect(err, contains('provider'));
+    });
+  });
+
+  // ---------------------------------------------------------------------------
+  // validateOrg tests
+  // ---------------------------------------------------------------------------
+  group('validateOrg', () {
+    test('accepts valid reverse-domain organizations', () {
+      expect(validateOrg('com.example'), isNull);
+      expect(validateOrg('io.my_org.mobile2'), isNull);
+    });
+
+    test('rejects invalid organizations', () {
+      expect(validateOrg(''), isNotNull);
+      expect(validateOrg('example'), isNotNull);
+      expect(validateOrg('Com.Example'), isNotNull);
+      expect(validateOrg('com.my app'), isNotNull);
+      expect(validateOrg('com.123abc'), isNotNull);
+      expect(validateOrg('.com.example'), isNotNull);
+      expect(validateOrg('com.example.'), isNotNull);
+      expect(validateOrg('com.my-org'), isNotNull);
+    });
+  });
+
   // ---------------------------------------------------------------------------
   // Config tests
   // ---------------------------------------------------------------------------
   group('Config', () {
-    test('toString includes all fields', () {
-      final config = Config(
-        projectName: 'test_app',
-        stateManagement: StateManagementOption.riverpod,
-        routing: RoutingOption.goRouter,
-        useFlexColorScheme: true,
-        createLocalStorageService: false,
-        initializeSizeUtils: true,
-        initializeDotEnv: false,
-        dryRun: true,
-      );
-      final str = config.toString();
-      expect(str, contains('test_app'));
-      expect(str, contains('riverpod'));
-      expect(str, contains('goRouter'));
-      expect(str, contains('Yes')); // useFlexColorScheme
-      expect(str, contains('No')); // createLocalStorageService
-    });
-
-    test('dryRun defaults to false', () {
-      final config = Config(
+    test('supports const construction and sensible defaults', () {
+      const config = Config(
         projectName: 'my_app',
         stateManagement: StateManagementOption.none,
         routing: RoutingOption.none,
@@ -94,6 +144,86 @@ void main() {
         initializeDotEnv: false,
       );
       expect(config.dryRun, isFalse);
+      expect(config.outputDirectory, isNull);
+      expect(config.org, isNull);
+      expect(config.verbose, isFalse);
+      expect(config.projectPath, equals('my_app'));
+    });
+
+    test('projectPath joins outputDirectory cleanly', () {
+      final sep = Platform.pathSeparator;
+      const base = Config(
+        projectName: 'my_app',
+        stateManagement: StateManagementOption.none,
+        routing: RoutingOption.none,
+        useFlexColorScheme: false,
+        createLocalStorageService: false,
+        initializeSizeUtils: false,
+        initializeDotEnv: false,
+      );
+
+      expect(
+        base.copyWith(outputDirectory: '/tmp/projects').projectPath,
+        equals('/tmp/projects${sep}my_app'),
+      );
+      expect(
+        base.copyWith(outputDirectory: '/tmp/projects/').projectPath,
+        equals('/tmp/projects${sep}my_app'),
+      );
+      expect(base.copyWith(outputDirectory: '').projectPath, equals('my_app'));
+      expect(
+        base.copyWith(outputDirectory: '/').projectPath,
+        equals('/my_app'),
+      );
+    });
+
+    test('copyWith, equality, and hashCode work for all fields', () {
+      const a = Config(
+        projectName: 'test_app',
+        stateManagement: StateManagementOption.riverpod,
+        routing: RoutingOption.goRouter,
+        useFlexColorScheme: true,
+        createLocalStorageService: false,
+        initializeSizeUtils: true,
+        initializeDotEnv: false,
+        dryRun: true,
+        outputDirectory: '/tmp/out',
+        org: 'com.example',
+        verbose: true,
+      );
+      final b = a.copyWith();
+      expect(b, equals(a));
+      expect(b.hashCode, equals(a.hashCode));
+
+      final cleared = a.copyWith(outputDirectory: null, org: null);
+      expect(cleared.outputDirectory, isNull);
+      expect(cleared.org, isNull);
+      expect(cleared, isNot(equals(a)));
+    });
+
+    test('toString includes all fields without leading indentation', () {
+      const config = Config(
+        projectName: 'test_app',
+        stateManagement: StateManagementOption.riverpod,
+        routing: RoutingOption.goRouter,
+        useFlexColorScheme: true,
+        createLocalStorageService: false,
+        initializeSizeUtils: true,
+        initializeDotEnv: false,
+        dryRun: true,
+        outputDirectory: '/tmp/out',
+        org: 'com.example',
+        verbose: true,
+      );
+      final str = config.toString();
+      expect(str, startsWith('Project: test_app'));
+      expect(str, contains('Output Directory: /tmp/out'));
+      expect(str, contains('Organization: com.example'));
+      expect(str, contains('riverpod'));
+      expect(str, contains('goRouter'));
+      expect(str, contains('Yes'));
+      expect(str, contains('No'));
+      expect(str, contains('Verbose: Yes'));
     });
   });
 
@@ -116,6 +246,158 @@ void main() {
     test('contains goRouter and autoRoute', () {
       final names = RoutingOption.values.map((e) => e.name).toList();
       expect(names, containsAll(['none', 'goRouter', 'autoRoute']));
+    });
+
+    test('parse accepts canonical names and kebab/snake aliases', () {
+      expect(RoutingOption.parse('none'), equals(RoutingOption.none));
+      expect(RoutingOption.parse('NONE'), equals(RoutingOption.none));
+      expect(RoutingOption.parse('goRouter'), equals(RoutingOption.goRouter));
+      expect(RoutingOption.parse('go-router'), equals(RoutingOption.goRouter));
+      expect(RoutingOption.parse('go_router'), equals(RoutingOption.goRouter));
+      expect(RoutingOption.parse('GO-ROUTER'), equals(RoutingOption.goRouter));
+      expect(RoutingOption.parse('autoRoute'), equals(RoutingOption.autoRoute));
+      expect(
+        RoutingOption.parse('auto-route'),
+        equals(RoutingOption.autoRoute),
+      );
+      expect(
+        RoutingOption.parse('auto_route'),
+        equals(RoutingOption.autoRoute),
+      );
+      expect(
+        () => RoutingOption.parse('unknown'),
+        throwsA(isA<FormatException>()),
+      );
+    });
+  });
+
+  // ---------------------------------------------------------------------------
+  // Logger tests
+  // ---------------------------------------------------------------------------
+  group('Logger', () {
+    test('routes streams properly and gates debug on verbose', () {
+      final out = StringBuffer();
+      final err = StringBuffer();
+      final logger = Logger(
+        out: out,
+        err: err,
+        verbose: false,
+        useColorOut: false,
+        useColorErr: false,
+      );
+
+      logger.info('hello');
+      logger.success('done');
+      logger.warning('careful');
+      logger.error('boom');
+      logger.debug('hidden');
+
+      expect(out.toString(), equals('[INFO] hello\n[✓] done\n'));
+      expect(err.toString(), equals('[!] careful\n[✗] boom\n'));
+
+      final verboseErr = StringBuffer();
+      final verboseLogger = Logger(
+        out: StringBuffer(),
+        err: verboseErr,
+        verbose: true,
+        useColorOut: false,
+        useColorErr: false,
+      );
+      verboseLogger.debug('visible');
+      expect(verboseErr.toString(), equals('[DEBUG] visible\n'));
+    });
+
+    test('applies ANSI color overrides independently per stream', () {
+      final out = StringBuffer();
+      final err = StringBuffer();
+      final logger = Logger(
+        out: out,
+        err: err,
+        verbose: true,
+        useColorOut: true,
+        useColorErr: false,
+      );
+
+      logger.info('colored');
+      logger.error('plain');
+
+      expect(out.toString(), contains('\x1B[34m'));
+      expect(err.toString(), isNot(contains('\x1B[')));
+    });
+  });
+
+  // ---------------------------------------------------------------------------
+  // PromptIO tests
+  // ---------------------------------------------------------------------------
+  group('StdPromptIO', () {
+    test('askText returns default, validates, and handles EOF', () {
+      final err = StringBuffer();
+      final io = _makePromptIO(['', 'Bad Name', 'valid_name'], err: err);
+
+      expect(io.askText('Name', defaultValue: 'fallback'), equals('fallback'));
+      expect(
+        io.askText('Name', validate: validateProjectName),
+        equals('valid_name'),
+      );
+      expect(err.toString(), isNotEmpty);
+
+      final eofIo = _makePromptIO([null]);
+      expect(
+        () => eofIo.askText('Name'),
+        throwsA(isA<UserCancelledException>()),
+      );
+    });
+
+    test('askChoice accepts number, label, default, and handles EOF', () {
+      final err = StringBuffer();
+      final io = _makePromptIO(['invalid', '2', 'bloc', ''], err: err);
+      const opts = StateManagementOption.values;
+
+      expect(
+        io.askChoice('State:', opts, label: (o) => o.name),
+        equals(StateManagementOption.provider),
+      );
+      expect(
+        io.askChoice('State:', opts, label: (o) => o.name),
+        equals(StateManagementOption.bloc),
+      );
+      expect(
+        io.askChoice(
+          'State:',
+          opts,
+          label: (o) => o.name,
+          defaultValue: StateManagementOption.riverpod,
+        ),
+        equals(StateManagementOption.riverpod),
+      );
+      expect(err.toString(), contains('Invalid choice'));
+
+      expect(
+        () => io.askChoice<String>('Empty:', [], label: (o) => o),
+        throwsA(isA<ArgumentError>()),
+      );
+
+      final eofIo = _makePromptIO([null]);
+      expect(
+        () => eofIo.askChoice('State:', opts, label: (o) => o.name),
+        throwsA(isA<UserCancelledException>()),
+      );
+    });
+
+    test('askBool parses yes/no/default and handles EOF', () {
+      final err = StringBuffer();
+      final io = _makePromptIO(['maybe', 'y', 'no', ''], err: err);
+
+      expect(io.askBool('Continue?'), isTrue);
+      expect(io.askBool('Continue?'), isFalse);
+      expect(io.askBool('Continue?', defaultValue: true), isTrue);
+      expect(err.toString(), contains('Please answer yes (y) or no (n).'));
+
+      final eofIo = _makePromptIO([null]);
+      expect(
+        () => eofIo.askBool('Continue?'),
+        throwsA(isA<UserCancelledException>()),
+      );
     });
   });
 
@@ -141,6 +423,22 @@ void main() {
       expect(result['dry-run'], isTrue);
     });
 
+    test('parses --defaults / -y, --verbose, --output, and --org', () {
+      final parser = buildArgParser();
+      final result = parser.parse([
+        '-y',
+        '--verbose',
+        '-o',
+        '/tmp/apps',
+        '--org',
+        'com.example',
+      ]);
+      expect(result['defaults'], isTrue);
+      expect(result['verbose'], isTrue);
+      expect(result['output'], equals('/tmp/apps'));
+      expect(result['org'], equals('com.example'));
+    });
+
     test('parses --name option', () {
       final parser = buildArgParser();
       final result = parser.parse(['--name', 'my_app']);
@@ -153,10 +451,14 @@ void main() {
       expect(result['state-management'], equals('riverpod'));
     });
 
-    test('parses --routing option', () {
+    test('parses --routing option including kebab-case aliases', () {
       final parser = buildArgParser();
-      final result = parser.parse(['--routing', 'goRouter']);
-      expect(result['routing'], equals('goRouter'));
+      expect(parser.parse(['--routing', 'goRouter'])['routing'], 'goRouter');
+      expect(parser.parse(['--routing', 'go-router'])['routing'], 'go-router');
+      expect(
+        parser.parse(['--routing', 'auto-route'])['routing'],
+        'auto-route',
+      );
     });
 
     test('rejects unknown --state-management value', () {
@@ -171,10 +473,221 @@ void main() {
       final parser = buildArgParser();
       final result = parser.parse([]);
       expect(result['dry-run'], isFalse);
+      expect(result['defaults'], isFalse);
+      expect(result['verbose'], isFalse);
       expect(result['flex-color-scheme'], isFalse);
       expect(result['local-storage'], isFalse);
       expect(result['size-utils'], isFalse);
       expect(result['dotenv'], isFalse);
+    });
+  });
+
+  // ---------------------------------------------------------------------------
+  // promptUserPreferences tests
+  // ---------------------------------------------------------------------------
+  group('promptUserPreferences', () {
+    test(
+      'uses positional project name with --defaults in non-interactive mode',
+      () async {
+        final parser = buildArgParser();
+        final args = parser.parse(['cool_app', '-y', '--routing', 'go-router']);
+        final io = _makePromptIO([], isInteractive: false);
+
+        final config = await promptUserPreferences(
+          args,
+          io: io,
+          logger: Logger(out: StringBuffer(), err: StringBuffer()),
+        );
+
+        expect(config.projectName, equals('cool_app'));
+        expect(config.stateManagement, equals(StateManagementOption.none));
+        expect(config.routing, equals(RoutingOption.goRouter));
+        expect(config.useFlexColorScheme, isFalse);
+      },
+    );
+
+    test('throws CliUsageException on extra positional args', () async {
+      final args = buildArgParser().parse(['app_one', 'app_two', '-y']);
+      final io = _makePromptIO([], isInteractive: false);
+      await expectLater(
+        () => promptUserPreferences(args, io: io),
+        throwsA(isA<CliUsageException>()),
+      );
+    });
+
+    test(
+      'throws CliUsageException when positional arg and --name are both set',
+      () async {
+        final args = buildArgParser().parse([
+          'app_one',
+          '--name',
+          'app_two',
+          '-y',
+        ]);
+        final io = _makePromptIO([], isInteractive: false);
+        await expectLater(
+          () => promptUserPreferences(args, io: io),
+          throwsA(isA<CliUsageException>()),
+        );
+      },
+    );
+
+    test(
+      'throws CliUsageException for invalid --org or missing non-interactive flags',
+      () async {
+        final parser = buildArgParser();
+        final io = _makePromptIO([], isInteractive: false);
+
+        await expectLater(
+          () => promptUserPreferences(
+            parser.parse(['my_app', '-y', '--org', 'invalid']),
+            io: io,
+          ),
+          throwsA(isA<CliUsageException>()),
+        );
+
+        await expectLater(
+          () => promptUserPreferences(parser.parse(['my_app']), io: io),
+          throwsA(isA<CliUsageException>()),
+        );
+      },
+    );
+
+    test(
+      'throws CliUsageException when project name collides with dependency',
+      () async {
+        final parser = buildArgParser();
+        final io = _makePromptIO([], isInteractive: false);
+
+        await expectLater(
+          () => promptUserPreferences(
+            parser.parse(['provider', '-y', '--state-management', 'provider']),
+            io: io,
+          ),
+          throwsA(isA<CliUsageException>()),
+        );
+
+        await expectLater(
+          () => promptUserPreferences(
+            parser.parse(['build_runner', '-y', '--routing', 'auto-route']),
+            io: io,
+          ),
+          throwsA(isA<CliUsageException>()),
+        );
+      },
+    );
+
+    test('prompts interactively when terminal is attached', () async {
+      final args = buildArgParser().parse(['--org', 'com.example']);
+      final io = _makePromptIO([
+        'demo_app',
+        'riverpod',
+        '2',
+        'y',
+        'n',
+        'yes',
+        '',
+      ], isInteractive: true);
+
+      final config = await promptUserPreferences(
+        args,
+        io: io,
+        logger: Logger(out: StringBuffer(), err: StringBuffer()),
+      );
+
+      expect(config.projectName, equals('demo_app'));
+      expect(config.org, equals('com.example'));
+      expect(config.stateManagement, equals(StateManagementOption.riverpod));
+      expect(config.routing, equals(RoutingOption.goRouter));
+      expect(config.useFlexColorScheme, isTrue);
+      expect(config.createLocalStorageService, isFalse);
+      expect(config.initializeSizeUtils, isTrue);
+      expect(config.initializeDotEnv, isFalse);
+    });
+
+    test('propagates UserCancelledException on EOF', () async {
+      final args = buildArgParser().parse([]);
+      final io = _makePromptIO([null], isInteractive: true);
+
+      await expectLater(
+        () => promptUserPreferences(args, io: io),
+        throwsA(isA<UserCancelledException>()),
+      );
+    });
+  });
+
+  // ---------------------------------------------------------------------------
+  // CLI entry point smoke tests
+  // ---------------------------------------------------------------------------
+  group('CLI entry point', () {
+    test('packageVersion matches pubspec.yaml version', () {
+      final pubspec = File('pubspec.yaml').readAsStringSync();
+      final match = RegExp(
+        r'^version:\s*(\S+)\s*$',
+        multiLine: true,
+      ).firstMatch(pubspec);
+      expect(match, isNotNull);
+      expect(packageVersion, equals(match!.group(1)));
+    });
+
+    test('--version matches packageVersion', () async {
+      final result = await Process.run(Platform.resolvedExecutable, [
+        'run',
+        'bin/create_flutter_app.dart',
+        '--version',
+      ]);
+      expect(result.exitCode, equals(0));
+      expect(
+        result.stdout.toString().trim(),
+        equals('create_flutter_app v$packageVersion'),
+      );
+    });
+
+    test('--help shows positional project_name usage', () async {
+      final result = await Process.run(Platform.resolvedExecutable, [
+        'run',
+        'bin/create_flutter_app.dart',
+        '--help',
+      ]);
+      expect(result.exitCode, equals(0));
+      expect(
+        result.stdout.toString(),
+        contains('Usage: create_flutter_app [project_name] [options]'),
+      );
+    });
+
+    test('invalid --org exits 64 without stack trace', () async {
+      final result = await Process.run(Platform.resolvedExecutable, [
+        'run',
+        'bin/create_flutter_app.dart',
+        'my_app',
+        '-y',
+        '--org',
+        'BadOrg',
+      ]);
+      expect(result.exitCode, equals(64));
+      expect(result.stderr.toString(), contains('Organization'));
+      expect(result.stderr.toString(), isNot(contains('#0')));
+    });
+
+    test('missing flags in non-interactive mode exits 64', () async {
+      final result = await Process.run(Platform.resolvedExecutable, [
+        'run',
+        'bin/create_flutter_app.dart',
+        'my_app',
+      ]);
+      expect(result.exitCode, equals(64));
+      expect(result.stderr.toString(), contains('non-interactive'));
+    });
+
+    test('NO_COLOR disables ANSI escape codes on stderr', () async {
+      final result = await Process.run(
+        Platform.resolvedExecutable,
+        ['run', 'bin/create_flutter_app.dart', 'my_app', '-y', '--org', 'bad'],
+        environment: {'NO_COLOR': '1'},
+      );
+      expect(result.exitCode, equals(64));
+      expect(result.stderr.toString(), isNot(contains('\x1B[')));
     });
   });
 }
