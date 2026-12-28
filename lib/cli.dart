@@ -1,9 +1,12 @@
 import 'package:args/args.dart';
-import 'package:prompts/prompts.dart' as prompts;
+
 import 'config.dart';
 import 'logger.dart';
+import 'src/exceptions.dart';
+import 'src/prompt_io.dart';
 
-/// Reserved Dart keywords that cannot be used as package names.
+/// Reserved Dart keywords, built-in identifiers, and contextual keywords that
+/// cannot be used as package names.
 const _dartKeywords = {
   'abstract',
   'as',
@@ -33,7 +36,6 @@ const _dartKeywords = {
   'final',
   'finally',
   'for',
-  'function',
   'get',
   'hide',
   'if',
@@ -44,11 +46,9 @@ const _dartKeywords = {
   'is',
   'late',
   'library',
-  'main',
   'mixin',
   'new',
   'null',
-  'of',
   'on',
   'operator',
   'part',
@@ -66,18 +66,32 @@ const _dartKeywords = {
   'throw',
   'true',
   'try',
-  'type',
   'typedef',
   'var',
   'void',
-  'when',
   'with',
   'while',
   'yield',
 };
 
+/// Package names forbidden by convention or Flutter/Dart tooling.
+///
+/// `main` is retained to preserve existing test compatibility.
+const _reservedPackageNames = {'flutter', 'dart', 'main'};
+
 /// Maximum allowed length for a Flutter project name.
 const _maxNameLength = 64;
+
+/// Allowed CLI values for `--routing` (canonical names plus aliases).
+const _allowedRoutingValues = [
+  'none',
+  'goRouter',
+  'autoRoute',
+  'go-router',
+  'auto-route',
+  'go_router',
+  'auto_route',
+];
 
 /// Validates a project name string.
 ///
@@ -104,7 +118,78 @@ String? validateProjectName(String name) {
   if (_dartKeywords.contains(name)) {
     return '"$name" is a reserved Dart keyword and cannot be used as a project name.';
   }
+  if (_reservedPackageNames.contains(name)) {
+    return '"$name" is a reserved package name and cannot be used as a project name.';
+  }
   return null;
+}
+
+/// Validates that [name] does not collide with any package in [dependencies].
+///
+/// Returns `null` if there is no collision, otherwise returns a human-readable
+/// error message.
+String? validateProjectNameForDependencies(
+  String name,
+  Iterable<String> dependencies,
+) {
+  if (dependencies.contains(name)) {
+    return 'Project name "$name" conflicts with selected dependency "$name". '
+        'Please choose a different project name.';
+  }
+  return null;
+}
+
+/// Validates an organization identifier passed via `--org`.
+///
+/// Expects reverse-domain notation with at least two dot-separated segments,
+/// where each segment starts with a lowercase letter and contains only
+/// lowercase letters, digits, and underscores (for example, `com.example`).
+///
+/// Returns `null` if valid, otherwise returns a human-readable error message.
+String? validateOrg(String org) {
+  if (org.isEmpty) return 'Organization cannot be empty.';
+  if (org.contains(RegExp(r'\s'))) {
+    return 'Organization cannot contain spaces.';
+  }
+  if (!org.contains('.')) {
+    return 'Organization must use reverse-domain format with at least two segments (e.g., com.example).';
+  }
+  if (!RegExp(r'^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$').hasMatch(org)) {
+    return 'Organization must use reverse-domain format with lowercase letters, digits, and underscores, each segment starting with a letter (e.g., com.example).';
+  }
+  return null;
+}
+
+/// Returns all runtime and dev dependencies implied by the selected options.
+List<String> _selectedDependencies({
+  required StateManagementOption stateManagement,
+  required RoutingOption routing,
+  required bool useFlexColorScheme,
+  required bool createLocalStorageService,
+  required bool initializeDotEnv,
+}) {
+  final deps = <String>[
+    switch (stateManagement) {
+      StateManagementOption.none => '',
+      StateManagementOption.provider => 'provider',
+      StateManagementOption.riverpod => 'flutter_riverpod',
+      StateManagementOption.bloc => 'flutter_bloc',
+    },
+    switch (routing) {
+      RoutingOption.none => '',
+      RoutingOption.goRouter => 'go_router',
+      RoutingOption.autoRoute => 'auto_route',
+    },
+  ]..removeWhere((dep) => dep.isEmpty);
+
+  if (routing == RoutingOption.autoRoute) {
+    deps.addAll(['auto_route_generator', 'build_runner']);
+  }
+  if (useFlexColorScheme) deps.add('flex_color_scheme');
+  if (createLocalStorageService) deps.add('shared_preferences');
+  if (initializeDotEnv) deps.add('flutter_dotenv');
+
+  return deps;
 }
 
 /// Builds and returns the [ArgParser] used by the CLI entry-point.
@@ -128,10 +213,30 @@ ArgParser buildArgParser() {
       help:
           'Print what would be created without actually running any commands or writing any files.',
     )
+    ..addFlag(
+      'defaults',
+      abbr: 'y',
+      negatable: false,
+      help: 'Use default values for any unspecified options without prompting.',
+    )
+    ..addFlag(
+      'verbose',
+      negatable: false,
+      help: 'Enable debug logging and full command output.',
+    )
     ..addOption(
       'name',
       abbr: 'n',
       help: 'Project name (snake_case). Skips the interactive name prompt.',
+    )
+    ..addOption(
+      'output',
+      abbr: 'o',
+      help: 'Parent directory where the project folder will be created.',
+    )
+    ..addOption(
+      'org',
+      help: 'Organization in reverse-domain notation (e.g. com.example).',
     )
     ..addOption(
       'state-management',
@@ -142,8 +247,9 @@ ArgParser buildArgParser() {
     ..addOption(
       'routing',
       abbr: 'r',
-      allowed: RoutingOption.values.map((e) => e.name).toList(),
-      help: 'Routing solution to use.',
+      allowed: _allowedRoutingValues,
+      help:
+          'Routing solution to use (none, goRouter/go-router, autoRoute/auto-route).',
     )
     ..addFlag(
       'flex-color-scheme',
@@ -167,115 +273,184 @@ ArgParser buildArgParser() {
     );
 }
 
-/// Prompts the user for various Flutter project configuration preferences
-/// through interactive command-line questions.
+/// Resolves Flutter project configuration preferences from parsed [args] and,
+/// when needed, interactive prompts via [io].
 ///
-/// When [args] provides values for individual options those prompts are
-/// skipped.  When all required values are present no interactive prompts
-/// are shown at all.
+/// Throws [CliUsageException] for invalid CLI usage, invalid names/orgs,
+/// dependency name collisions, or missing required flags in non-interactive
+/// mode (unless `--defaults` / `-y` is passed).
 ///
-/// Returns a [Config] object containing the user's selected preferences.
-Future<Config> promptUserPreferences(ArgResults args) async {
-  // --- project name ---
-  final String name;
-  if (args['name'] != null) {
-    final error = validateProjectName(args['name'] as String);
-    if (error != null) {
-      logError(error);
-      throw ArgumentError(error);
+/// Throws [UserCancelledException] if EOF is encountered while prompting.
+Future<Config> promptUserPreferences(
+  ArgResults args, {
+  PromptIO? io,
+  Logger? logger,
+}) async {
+  final promptIO = io ?? StdPromptIO();
+  final log = logger ?? defaultLogger;
+
+  // --- positional args vs --name ---
+  final nameFlag = args['name'] as String?;
+  if (args.rest.length > 1) {
+    throw CliUsageException(
+      'Unexpected positional arguments: ${args.rest.join(', ')}. '
+      'Expected at most one project name.',
+    );
+  }
+  if (args.rest.length == 1 && nameFlag != null) {
+    throw CliUsageException(
+      'Project name cannot be provided both positionally ("${args.rest.first}") '
+      'and via --name ("$nameFlag").',
+    );
+  }
+  final cliName = nameFlag ?? (args.rest.length == 1 ? args.rest.first : null);
+
+  // --- validate --output ---
+  final outputDirectory = args['output'] as String?;
+  if (outputDirectory != null && outputDirectory.trim().isEmpty) {
+    throw const CliUsageException('Output directory cannot be empty.');
+  }
+
+  // --- validate --org ---
+  final org = args['org'] as String?;
+  if (org != null) {
+    final orgError = validateOrg(org);
+    if (orgError != null) {
+      throw CliUsageException(orgError);
     }
-    name = args['name'] as String;
-  } else {
-    name = prompts.get(
-      'Project Name',
-      defaultsTo: 'my_project',
-      validate: (p0) {
-        final error = validateProjectName(p0);
-        if (error != null) {
-          logError(error);
-          return false;
-        }
-        return true;
-      },
+  }
+
+  // --- validate CLI-provided project name ---
+  if (cliName != null) {
+    final nameError = validateProjectName(cliName);
+    if (nameError != null) {
+      throw CliUsageException(nameError);
+    }
+  }
+
+  final useDefaults = args['defaults'] as bool;
+  final verbose = args['verbose'] as bool;
+
+  // --- check whether interactive prompts are needed ---
+  final missing = <String>[
+    if (cliName == null) '--name (or positional project_name)',
+    if (args['state-management'] == null) '--state-management',
+    if (args['routing'] == null) '--routing',
+    if (!args.wasParsed('flex-color-scheme')) '--[no-]flex-color-scheme',
+    if (!args.wasParsed('local-storage')) '--[no-]local-storage',
+    if (!args.wasParsed('size-utils')) '--[no-]size-utils',
+    if (!args.wasParsed('dotenv')) '--[no-]dotenv',
+  ];
+
+  if (!useDefaults && missing.isNotEmpty && !promptIO.isInteractive) {
+    throw CliUsageException(
+      'Missing required options in non-interactive mode: ${missing.join(', ')}. '
+      'Pass the missing flags or use --defaults (-y).',
     );
   }
 
-  // --- state management ---
+  // --- resolve project name ---
+  final name =
+      cliName ??
+      (useDefaults
+          ? 'my_project'
+          : promptIO.askText(
+            'Project Name',
+            defaultValue: 'my_project',
+            validate: validateProjectName,
+          ));
+
+  // --- resolve state management ---
   final StateManagementOption state;
-  if (args['state-management'] != null) {
-    state = StateManagementOption.values.firstWhere(
-      (e) => e.name == args['state-management'],
-    );
+  final rawState = args['state-management'] as String?;
+  if (rawState != null) {
+    state = StateManagementOption.values.firstWhere((e) => e.name == rawState);
+  } else if (useDefaults) {
+    state = StateManagementOption.none;
   } else {
-    final stateNames = StateManagementOption.values.map((e) => e.name).toList();
-    final stateChoice = prompts.choose<String>(
+    state = promptIO.askChoice<StateManagementOption>(
       'Choose state management:',
-      stateNames,
-      defaultsTo: StateManagementOption.none.name,
-    );
-    state = StateManagementOption.values.firstWhere(
-      (e) => e.name == stateChoice,
+      StateManagementOption.values,
+      label: (option) => option.name,
+      defaultValue: StateManagementOption.none,
     );
   }
 
-  // --- routing ---
+  // --- resolve routing ---
   final RoutingOption routing;
-  if (args['routing'] != null) {
-    routing = RoutingOption.values.firstWhere((e) => e.name == args['routing']);
+  final rawRouting = args['routing'] as String?;
+  if (rawRouting != null) {
+    try {
+      routing = RoutingOption.parse(rawRouting);
+    } on FormatException catch (e) {
+      throw CliUsageException(e.message);
+    }
+  } else if (useDefaults) {
+    routing = RoutingOption.none;
   } else {
-    final routingNames = RoutingOption.values.map((e) => e.name).toList();
-    final routingChoice =
-        prompts.choose<String>(
-          'Choose routing:',
-          routingNames,
-          defaultsTo: RoutingOption.none.name,
-        ) ??
-        RoutingOption.none.name;
-    routing = RoutingOption.values.firstWhere((e) => e.name == routingChoice);
-  }
-
-  // --- boolean options ---
-  final bool useFlexColorScheme;
-  if (args.wasParsed('flex-color-scheme')) {
-    useFlexColorScheme = args['flex-color-scheme'] as bool;
-  } else {
-    useFlexColorScheme = prompts.getBool(
-      'Use flex_color_scheme for theming?',
-      defaultsTo: false,
+    routing = promptIO.askChoice<RoutingOption>(
+      'Choose routing:',
+      RoutingOption.values,
+      label: (option) => option.name,
+      defaultValue: RoutingOption.none,
     );
   }
 
-  final bool createLocalStorageService;
-  if (args.wasParsed('local-storage')) {
-    createLocalStorageService = args['local-storage'] as bool;
-  } else {
-    createLocalStorageService = prompts.getBool(
-      'Create a LocalStorageService using shared_preferences?',
-      defaultsTo: false,
-    );
+  // --- resolve boolean options ---
+  final useFlexColorScheme =
+      args.wasParsed('flex-color-scheme')
+          ? args['flex-color-scheme'] as bool
+          : useDefaults
+          ? false
+          : promptIO.askBool(
+            'Use flex_color_scheme for theming?',
+            defaultValue: false,
+          );
+
+  final createLocalStorageService =
+      args.wasParsed('local-storage')
+          ? args['local-storage'] as bool
+          : useDefaults
+          ? false
+          : promptIO.askBool(
+            'Create a LocalStorageService using shared_preferences?',
+            defaultValue: false,
+          );
+
+  final initializeSizeUtils =
+      args.wasParsed('size-utils')
+          ? args['size-utils'] as bool
+          : useDefaults
+          ? false
+          : promptIO.askBool(
+            'Initialize SizeUtils for responsive design?',
+            defaultValue: false,
+          );
+
+  final initializeDotEnv =
+      args.wasParsed('dotenv')
+          ? args['dotenv'] as bool
+          : useDefaults
+          ? false
+          : promptIO.askBool(
+            'Initialize flutter_dotenv for environment variables?',
+            defaultValue: false,
+          );
+
+  // --- prevent self-collisions with selected dependencies ---
+  final deps = _selectedDependencies(
+    stateManagement: state,
+    routing: routing,
+    useFlexColorScheme: useFlexColorScheme,
+    createLocalStorageService: createLocalStorageService,
+    initializeDotEnv: initializeDotEnv,
+  );
+  final depError = validateProjectNameForDependencies(name, deps);
+  if (depError != null) {
+    throw CliUsageException(depError);
   }
 
-  final bool initializeSizeUtils;
-  if (args.wasParsed('size-utils')) {
-    initializeSizeUtils = args['size-utils'] as bool;
-  } else {
-    initializeSizeUtils = prompts.getBool(
-      'Initialize SizeUtils for responsive design?',
-      defaultsTo: false,
-    );
-  }
-
-  final bool initializeDotEnv;
-  if (args.wasParsed('dotenv')) {
-    initializeDotEnv = args['dotenv'] as bool;
-  } else {
-    initializeDotEnv = prompts.getBool(
-      'Initialize flutter_dotenv for environment variables?',
-      defaultsTo: false,
-    );
-  }
-
-  return Config(
+  final config = Config(
     projectName: name,
     stateManagement: state,
     routing: routing,
@@ -284,5 +459,11 @@ Future<Config> promptUserPreferences(ArgResults args) async {
     initializeSizeUtils: initializeSizeUtils,
     initializeDotEnv: initializeDotEnv,
     dryRun: args['dry-run'] as bool,
+    outputDirectory: outputDirectory,
+    org: org,
+    verbose: verbose,
   );
+
+  log.debug('Resolved configuration:\n$config');
+  return config;
 }
