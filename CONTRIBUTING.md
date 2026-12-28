@@ -17,7 +17,7 @@ We welcome contributions to `create_flutter_app`! By contributing, you help us i
 
 ## Code of Conduct
 
-This project adheres to the [Contributor Covenant Code of Conduct](CODE_OF_CONDUCT.md). By participating, you are expected to uphold this code.
+This project adheres to the [Contributor Covenant Code of Conduct](https://www.contributor-covenant.org/version/2/1/code_of_conduct/). By participating, you are expected to uphold this code.
 
 ## How Can I Contribute?
 
@@ -58,7 +58,7 @@ If you're looking to make your first contribution, look for issues labeled `good
 
 ### Prerequisites
 
-*   [Dart SDK](https://dart.dev/get-dart) (version specified in `pubspec.yaml`)
+*   [Dart SDK](https://dart.dev/get-dart) (`^3.7.2`, as specified in `pubspec.yaml`)
 *   Git
 
 ### Cloning the Repository
@@ -66,11 +66,12 @@ If you're looking to make your first contribution, look for issues labeled `good
 ```sh
 git clone https://github.com/ani-sh-arma/create_flutter_app.git
 cd create_flutter_app
+dart pub get
 ```
 
 ### Running Tests
 
-To run the tests for the project:
+To run the test suite for the project:
 
 ```sh
 dart test
@@ -78,11 +79,12 @@ dart test
 
 ### Code Style and Linting
 
-This project uses `dart format` and `lints` for code style and quality. Before submitting a pull request, ensure your code is formatted and passes lint checks:
+This project uses `dart format` and `lints` with strict analysis options (`strict-casts`, `strict-inference`, `strict-raw-types`, `avoid_print`, `unawaited_futures`). Before submitting a pull request, run the full verification loop:
 
 ```sh
-dart format .
-dart analyze
+dart format --output=none --set-exit-if-changed .
+dart analyze --fatal-infos
+dart test
 ```
 
 ### Generating Documentation
