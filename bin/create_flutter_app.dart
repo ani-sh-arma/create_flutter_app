@@ -36,7 +36,7 @@ Future<void> main(List<String> arguments) async {
 
   try {
     final config = await promptUserPreferences(args, logger: defaultLogger);
-    await scaffoldProject(config);
+    await scaffoldProject(config, logger: defaultLogger);
   } on CliUsageException catch (e) {
     defaultLogger.error(e.message);
     exit(e.exitCode);

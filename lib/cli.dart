@@ -4,6 +4,7 @@ import 'config.dart';
 import 'logger.dart';
 import 'src/exceptions.dart';
 import 'src/prompt_io.dart';
+import 'src/scaffold_plan.dart';
 
 /// Reserved Dart keywords, built-in identifiers, and contextual keywords that
 /// cannot be used as package names.
@@ -158,38 +159,6 @@ String? validateOrg(String org) {
     return 'Organization must use reverse-domain format with lowercase letters, digits, and underscores, each segment starting with a letter (e.g., com.example).';
   }
   return null;
-}
-
-/// Returns all runtime and dev dependencies implied by the selected options.
-List<String> _selectedDependencies({
-  required StateManagementOption stateManagement,
-  required RoutingOption routing,
-  required bool useFlexColorScheme,
-  required bool createLocalStorageService,
-  required bool initializeDotEnv,
-}) {
-  final deps = <String>[
-    switch (stateManagement) {
-      StateManagementOption.none => '',
-      StateManagementOption.provider => 'provider',
-      StateManagementOption.riverpod => 'flutter_riverpod',
-      StateManagementOption.bloc => 'flutter_bloc',
-    },
-    switch (routing) {
-      RoutingOption.none => '',
-      RoutingOption.goRouter => 'go_router',
-      RoutingOption.autoRoute => 'auto_route',
-    },
-  ]..removeWhere((dep) => dep.isEmpty);
-
-  if (routing == RoutingOption.autoRoute) {
-    deps.addAll(['auto_route_generator', 'build_runner']);
-  }
-  if (useFlexColorScheme) deps.add('flex_color_scheme');
-  if (createLocalStorageService) deps.add('shared_preferences');
-  if (initializeDotEnv) deps.add('flutter_dotenv');
-
-  return deps;
 }
 
 /// Builds and returns the [ArgParser] used by the CLI entry-point.
@@ -437,19 +406,6 @@ Future<Config> promptUserPreferences(
             defaultValue: false,
           );
 
-  // --- prevent self-collisions with selected dependencies ---
-  final deps = _selectedDependencies(
-    stateManagement: state,
-    routing: routing,
-    useFlexColorScheme: useFlexColorScheme,
-    createLocalStorageService: createLocalStorageService,
-    initializeDotEnv: initializeDotEnv,
-  );
-  final depError = validateProjectNameForDependencies(name, deps);
-  if (depError != null) {
-    throw CliUsageException(depError);
-  }
-
   final config = Config(
     projectName: name,
     stateManagement: state,
@@ -463,6 +419,15 @@ Future<Config> promptUserPreferences(
     org: org,
     verbose: verbose,
   );
+
+  // --- prevent self-collisions with selected dependencies ---
+  final depError = validateProjectNameForDependencies(
+    name,
+    selectedPackageNames(config),
+  );
+  if (depError != null) {
+    throw CliUsageException(depError);
+  }
 
   log.debug('Resolved configuration:\n$config');
   return config;
