@@ -178,6 +178,85 @@ flutter:
       );
       expect(addEnvAssetToPubspec(updated), equals(updated));
     });
+
+    test('recognizes single-quoted .env as already present', () {
+      const singleQuoted = '''
+flutter:
+  assets:
+    - '.env'
+''';
+      expect(addEnvAssetToPubspec(singleQuoted), equals(singleQuoted));
+    });
+
+    test('preserves 4-space indented assets section', () {
+      const input = 'flutter:\n    assets:\n      - assets/logo.png\n';
+      final updated = addEnvAssetToPubspec(input);
+      expect(
+        updated,
+        equals(
+          'flutter:\n'
+          '    assets:\n'
+          '      - .env\n'
+          '      - assets/logo.png\n',
+        ),
+      );
+      expect(addEnvAssetToPubspec(updated), equals(updated));
+    });
+
+    test('preserves absence of trailing newline', () {
+      const input = 'flutter:\n  uses-material-design: true';
+      final updated = addEnvAssetToPubspec(input);
+      expect(
+        updated,
+        equals('flutter:\n  uses-material-design: true\n  assets:\n    - .env'),
+      );
+      expect(updated.endsWith('\n'), isFalse);
+      expect(addEnvAssetToPubspec(updated), equals(updated));
+    });
+
+    test('recognizes flutter section with inline comment', () {
+      const input = 'flutter: # app config\n  uses-material-design: true\n';
+      final updated = addEnvAssetToPubspec(input);
+      expect(
+        updated,
+        equals(
+          'flutter: # app config\n'
+          '  uses-material-design: true\n'
+          '  assets:\n'
+          '    - .env\n',
+        ),
+      );
+    });
+
+    test(
+      'keeps .env inside flutter section when another top-level section follows',
+      () {
+        const input = '''
+name: sample_app
+
+flutter:
+  generate: true
+
+dependency_overrides:
+  foo: ^1.0.0
+''';
+        final updated = addEnvAssetToPubspec(input);
+        expect(
+          updated,
+          equals(
+            'name: sample_app\n'
+            '\n'
+            'flutter:\n'
+            '  generate: true\n'
+            '  assets:\n'
+            '    - .env\n'
+            '\n'
+            'dependency_overrides:\n'
+            '  foo: ^1.0.0\n',
+          ),
+        );
+      },
+    );
   });
 
   group('addEnvToGitignore', () {
@@ -266,5 +345,52 @@ flutter:
       const negatedAnchored = '/.env\n*.env\n!/.env\n';
       expect(addEnvToGitignore(negatedAnchored), contains('\n.env\n'));
     });
+
+    test('handles empty .gitignore cleanly', () {
+      expect(
+        addEnvToGitignore(''),
+        equals(
+          '# Environment variables — never commit these.\n'
+          '.env\n'
+          '*.env\n',
+        ),
+      );
+    });
+
+    test('preserves CRLF line endings in .gitignore', () {
+      const input = 'build/\r\n.dart_tool/\r\n';
+      final updated = addEnvToGitignore(input);
+      expect(
+        updated,
+        equals(
+          'build/\r\n'
+          '.dart_tool/\r\n'
+          '\r\n'
+          '# Environment variables — never commit these.\r\n'
+          '.env\r\n'
+          '*.env\r\n',
+        ),
+      );
+      expect(addEnvToGitignore(updated), equals(updated));
+    });
+
+    test(
+      'does not add triple newline when .gitignore already ends with blank line',
+      () {
+        const input = 'build/\n\n';
+        final updated = addEnvToGitignore(input);
+        expect(
+          updated,
+          equals(
+            'build/\n'
+            '\n'
+            '# Environment variables — never commit these.\n'
+            '.env\n'
+            '*.env\n',
+          ),
+        );
+        expect(updated, isNot(contains('\n\n\n')));
+      },
+    );
   });
 }

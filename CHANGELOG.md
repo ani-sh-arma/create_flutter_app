@@ -2,7 +2,8 @@
 
 - **Removed** GetX state management option and dropped unmaintained `prompts` and unused `ansicolor` dependencies.
 - **Added** AutoRoute routing option with `auto_route_generator` and `build_runner` dev dependencies, automatic `dart run build_runner build --delete-conflicting-outputs` execution, `@RoutePage()` composition across state-management templates, and `routerConfig: appRouter.config()`.
-- **Added** non-interactive CLI options: positional project name, `--name` (`-n`), `--defaults` (`-y`), `--output` (`-o`), `--org`, `--verbose`, `--state-management` (`-s`), `--routing` (`-r`, accepting `goRouter`/`go-router`/`go_router` and `autoRoute`/`auto-route`/`auto_route`), and negatable flags (`--[no-]flex-color-scheme`, `--[no-]local-storage`, `--[no-]size-utils`, `--[no-]dotenv`).
+- **Added** non-interactive CLI options: positional project name, `--name` (`-n`), `--defaults` (`-y`), `--output` (`-o`), `--org`, `--platforms` (`-p`), `--description` (`-d`), `--verbose`, `--quiet` (`-q`), `--no-color`, `--state-management` (`-s`), `--routing` (`-r`, accepting `goRouter`/`go-router`/`go_router` and `autoRoute`/`auto-route`/`auto_route`), and negatable flags (`--[no-]flex-color-scheme`, `--[no-]local-storage`, `--[no-]size-utils`, `--[no-]dotenv`).
+- **Added** barrel library export (`package:create_flutter_app/create_flutter_app.dart`), TTY-safe progress spinner with elapsed time and dynamic step counts, and subprocess timeouts.
 - **Added** `--dry-run` flag (backed by a shared `ScaffoldPlan`) to preview dependencies, generated files, and modified files without touching the file system.
 - **Added** `--version` (`-v`) flag backed by single-source `packageVersion`.
 - **Added** validation for project names (snake_case, no reserved Dart keywords, max 64 chars, no dependency name collisions) and `--org` reverse-domain format.

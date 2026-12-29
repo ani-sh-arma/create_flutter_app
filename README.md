@@ -58,6 +58,8 @@ To run non-interactively without `-y`, specify every option flag explicitly (use
 create_flutter_app my_app \
   --state-management riverpod \
   --routing auto-route \
+  --platforms android,ios,web \
+  --description "My Flutter app" \
   --flex-color-scheme \
   --no-local-storage \
   --no-size-utils \
@@ -68,6 +70,12 @@ Preview what would be created without modifying the file system:
 
 ```sh
 create_flutter_app demo_app --dry-run -y --state-management riverpod --routing auto-route --flex-color-scheme --local-storage --size-utils --dotenv
+```
+
+You can also import the programmatic API from the barrel library:
+
+```dart
+import 'package:create_flutter_app/create_flutter_app.dart';
 ```
 
 ---
@@ -82,9 +90,13 @@ create_flutter_app demo_app --dry-run -y --state-management riverpod --routing a
 | `--dry-run` | | Print what would be created without running any commands or writing any files. |
 | `--defaults` | `-y` | Use default values for any unspecified options without prompting. |
 | `--verbose` | | Enable debug logging (written to `stderr`) and full command output. |
+| `--quiet` | `-q` | Suppress informational output (warnings and errors are still shown). |
+| `--no-color` | | Disable ANSI color output on both `stdout` and `stderr`. |
 | `--name <name>` | `-n` | Project name (snake_case). Skips the interactive name prompt. |
 | `--output <dir>` | `-o` | Parent directory where the project folder will be created. |
 | `--org <org>` | | Organization in reverse-domain notation (e.g., `com.example`). |
+| `--platforms <list>` | `-p` | Comma-separated target platforms (`android`, `ios`, `web`, `linux`, `macos`, `windows`). |
+| `--description <text>` | `-d` | Project description passed to `flutter create --description`. |
 | `--state-management <option>` | `-s` | State management solution (`none`, `provider`, `riverpod`, `bloc`). |
 | `--routing <option>` | `-r` | Routing solution (`none`, `goRouter`, `autoRoute`). Also accepts kebab-case and snake_case aliases: `go-router`, `auto-route`, `go_router`, `auto_route`. |
 | `--[no-]flex-color-scheme` | | Include `flex_color_scheme` for theming. Defaults to `false`. |
@@ -96,7 +108,8 @@ create_flutter_app demo_app --dry-run -y --state-management riverpod --routing a
 
 - Standard informational, success, and dry-run output is written to `stdout`.
 - Warnings, errors, and `--verbose` debug logs are written to `stderr`.
-- ANSI color output is automatically disabled for non-TTY streams or when the `NO_COLOR` environment variable is set to a non-empty value.
+- `--quiet` (`-q`) suppresses informational, success, plain, and debug output while keeping warnings and errors on `stderr`.
+- ANSI color output is automatically disabled for non-TTY streams, when `--no-color` is passed, or when the `NO_COLOR` environment variable is set to a non-empty value.
 
 ---
 

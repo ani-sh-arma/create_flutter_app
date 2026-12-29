@@ -284,6 +284,76 @@ void main() {
       expect(str, contains('No'));
       expect(str, contains('Verbose: Yes'));
     });
+
+    test('== returns false for every differing field', () {
+      const base = Config(
+        projectName: 'base_app',
+        stateManagement: StateManagementOption.none,
+        routing: RoutingOption.none,
+        useFlexColorScheme: false,
+        createLocalStorageService: false,
+        initializeSizeUtils: false,
+        initializeDotEnv: false,
+        dryRun: false,
+        outputDirectory: '/out',
+        org: 'com.example',
+        platforms: ['android', 'ios'],
+        description: 'Base desc',
+        verbose: false,
+        quiet: false,
+        noColor: false,
+      );
+
+      expect(base.copyWith(projectName: 'other_app'), isNot(equals(base)));
+      expect(
+        base.copyWith(stateManagement: StateManagementOption.bloc),
+        isNot(equals(base)),
+      );
+      expect(
+        base.copyWith(routing: RoutingOption.goRouter),
+        isNot(equals(base)),
+      );
+      expect(base.copyWith(useFlexColorScheme: true), isNot(equals(base)));
+      expect(
+        base.copyWith(createLocalStorageService: true),
+        isNot(equals(base)),
+      );
+      expect(base.copyWith(initializeSizeUtils: true), isNot(equals(base)));
+      expect(base.copyWith(initializeDotEnv: true), isNot(equals(base)));
+      expect(base.copyWith(dryRun: true), isNot(equals(base)));
+      expect(base.copyWith(outputDirectory: '/other'), isNot(equals(base)));
+      expect(base.copyWith(org: 'org.other'), isNot(equals(base)));
+      expect(
+        base.copyWith(platforms: ['android']),
+        isNot(equals(base)),
+      ); // length
+      expect(
+        base.copyWith(platforms: ['ios', 'android']),
+        isNot(equals(base)),
+      ); // order
+      expect(base.copyWith(platforms: null), isNot(equals(base))); // null
+      expect(base.copyWith(description: 'Other desc'), isNot(equals(base)));
+      expect(base.copyWith(verbose: true), isNot(equals(base)));
+      expect(base.copyWith(quiet: true), isNot(equals(base)));
+      expect(base.copyWith(noColor: true), isNot(equals(base)));
+    });
+
+    test('toString omits absent optional fields', () {
+      const minimal = Config(
+        projectName: 'minimal_app',
+        stateManagement: StateManagementOption.none,
+        routing: RoutingOption.none,
+        useFlexColorScheme: false,
+        createLocalStorageService: false,
+        initializeSizeUtils: false,
+        initializeDotEnv: false,
+      );
+      final str = minimal.toString();
+      expect(str, isNot(contains('Output Directory:')));
+      expect(str, isNot(contains('Organization:')));
+      expect(str, isNot(contains('Platforms:')));
+      expect(str, isNot(contains('Description:')));
+    });
   });
 
   // ---------------------------------------------------------------------------
@@ -429,6 +499,46 @@ void main() {
         expect(err.toString(), isNot(contains('\x1B[')));
       },
     );
+
+    test(
+      'plain() writes unstyled output even when ANSI colors are enabled',
+      () {
+        final out = StringBuffer();
+        final logger = Logger(
+          out: out,
+          err: StringBuffer(),
+          useColorOut: true,
+          useColorErr: true,
+        );
+        logger.plain('plain line');
+        expect(out.toString(), equals('plain line\n'));
+        expect(out.toString(), isNot(contains('\x1B[')));
+      },
+    );
+
+    test('top-level log helpers delegate to defaultLogger', () {
+      final original = defaultLogger;
+      addTearDown(() => defaultLogger = original);
+
+      final out = StringBuffer();
+      final err = StringBuffer();
+      defaultLogger = Logger(
+        out: out,
+        err: err,
+        verbose: true,
+        useColorOut: false,
+        useColorErr: false,
+      );
+
+      logInfo('i');
+      logSuccess('s');
+      logWarning('w');
+      logError('e');
+      logDebug('d');
+
+      expect(out.toString(), equals('[INFO] i\n[✓] s\n'));
+      expect(err.toString(), equals('[!] w\n[✗] e\n[DEBUG] d\n'));
+    });
   });
 
   // ---------------------------------------------------------------------------
@@ -534,6 +644,52 @@ void main() {
         throwsA(isA<UserCancelledException>()),
       );
     });
+
+    test(
+      'covers isInteractive, empty/whitespace text, out-of-range choice, case-insensitive labels, and prompt rendering',
+      () {
+        final interactiveIo = _makePromptIO([], isInteractive: true);
+        final nonInteractiveIo = _makePromptIO([], isInteractive: false);
+        expect(interactiveIo.isInteractive, isTrue);
+        expect(nonInteractiveIo.isInteractive, isFalse);
+
+        // Empty askText without defaultValue returns '' and whitespace-only trims to ''.
+        final textOut = StringBuffer();
+        final textIo = _makePromptIO(['', '   ', '  hello  '], out: textOut);
+        expect(textIo.askText('Prompt'), equals(''));
+        expect(textIo.askText('Prompt'), equals(''));
+        expect(textIo.askText('Prompt'), equals('hello'));
+
+        // Numeric out-of-range (0 and length+1) rejected, case-insensitive label accepted, (default) rendered.
+        final choiceOut = StringBuffer();
+        final choiceErr = StringBuffer();
+        final choiceIo = _makePromptIO(
+          ['0', '5', 'RIVERPOD'],
+          out: choiceOut,
+          err: choiceErr,
+        );
+        final picked = choiceIo.askChoice(
+          'State:',
+          StateManagementOption.values,
+          label: (o) => o.name,
+          defaultValue: StateManagementOption.provider,
+        );
+        expect(picked, equals(StateManagementOption.riverpod));
+        expect(choiceOut.toString(), contains('(default)'));
+        expect(choiceErr.toString(), contains('Invalid choice "0"'));
+        expect(choiceErr.toString(), contains('Invalid choice "5"'));
+
+        // askBool accepts yes/n/NO/YES and renders [Y/n] vs [y/N].
+        final boolOut = StringBuffer();
+        final boolIo = _makePromptIO(['yes', 'n', 'NO', 'YES'], out: boolOut);
+        expect(boolIo.askBool('First?', defaultValue: true), isTrue);
+        expect(boolIo.askBool('Second?', defaultValue: false), isFalse);
+        expect(boolIo.askBool('Third?', defaultValue: true), isFalse);
+        expect(boolIo.askBool('Fourth?', defaultValue: false), isTrue);
+        expect(boolOut.toString(), contains('First? [Y/n]: '));
+        expect(boolOut.toString(), contains('Second? [y/N]: '));
+      },
+    );
   });
 
   // ---------------------------------------------------------------------------
@@ -856,6 +1012,129 @@ void main() {
         throwsA(isA<UserCancelledException>()),
       );
     });
+
+    test(
+      'detects dependency self-collisions for every supported package',
+      () async {
+        final parser = buildArgParser();
+        final io = _makePromptIO([], isInteractive: false);
+
+        final cases = <(String name, List<String> flags)>[
+          ('provider', ['--state-management', 'provider']),
+          ('flutter_riverpod', ['--state-management', 'riverpod']),
+          ('flutter_bloc', ['--state-management', 'bloc']),
+          ('go_router', ['--routing', 'go_router']),
+          ('auto_route', ['--routing', 'auto_route']),
+          ('auto_route_generator', ['--routing', 'auto_route']),
+          ('build_runner', ['--routing', 'auto_route']),
+          ('flex_color_scheme', ['--flex-color-scheme']),
+          ('shared_preferences', ['--local-storage']),
+          ('flutter_dotenv', ['--dotenv']),
+        ];
+
+        for (final (pkg, flags) in cases) {
+          await expectLater(
+            () => promptUserPreferences(
+              parser.parse([pkg, '-y', ...flags]),
+              io: io,
+            ),
+            throwsA(
+              isA<CliUsageException>().having(
+                (e) => e.message,
+                'message',
+                contains(pkg),
+              ),
+            ),
+            reason: 'Expected collision error for package $pkg',
+          );
+        }
+      },
+    );
+
+    test(
+      'partial flags in interactive mode prompt only for omitted flags',
+      () async {
+        final out = StringBuffer();
+        final args = buildArgParser().parse([
+          '--name',
+          'partial_app',
+          '--state-management',
+          'bloc',
+          '--no-flex-color-scheme',
+          '--no-dotenv',
+          '--org',
+          'io.my_org.app_2',
+        ]);
+        // Only routing, local-storage, and size-utils should be prompted.
+        final io = _makePromptIO(
+          ['auto_route', 'y', 'n'],
+          out: out,
+          isInteractive: true,
+        );
+
+        final config = await promptUserPreferences(
+          args,
+          io: io,
+          logger: Logger(out: StringBuffer(), err: StringBuffer()),
+        );
+
+        expect(config.projectName, equals('partial_app'));
+        expect(config.org, equals('io.my_org.app_2'));
+        expect(config.stateManagement, equals(StateManagementOption.bloc));
+        expect(config.routing, equals(RoutingOption.autoRoute));
+        expect(config.useFlexColorScheme, isFalse);
+        expect(config.createLocalStorageService, isTrue);
+        expect(config.initializeSizeUtils, isFalse);
+        expect(config.initializeDotEnv, isFalse);
+
+        final prompted = out.toString();
+        expect(prompted, isNot(contains('Project Name')));
+        expect(prompted, isNot(contains('Choose state management')));
+        expect(prompted, isNot(contains('flex_color_scheme')));
+        expect(prompted, isNot(contains('flutter_dotenv')));
+        expect(prompted, contains('Choose routing:'));
+        expect(prompted, contains('LocalStorageService'));
+        expect(prompted, contains('SizeUtils'));
+      },
+    );
+
+    test(
+      'supports snake_case --routing aliases, --no-* overrides, and multi-segment --org',
+      () async {
+        final parser = buildArgParser();
+        final io = _makePromptIO([], isInteractive: false);
+
+        final cfg1 = await promptUserPreferences(
+          parser.parse([
+            'alias_app',
+            '-y',
+            '--org',
+            'io.my_org.app_2',
+            '--routing',
+            'go_router',
+            '--no-flex-color-scheme',
+            '--no-local-storage',
+            '--no-size-utils',
+            '--no-dotenv',
+          ]),
+          io: io,
+          logger: Logger(out: StringBuffer(), err: StringBuffer()),
+        );
+        expect(cfg1.org, equals('io.my_org.app_2'));
+        expect(cfg1.routing, equals(RoutingOption.goRouter));
+        expect(cfg1.useFlexColorScheme, isFalse);
+        expect(cfg1.createLocalStorageService, isFalse);
+        expect(cfg1.initializeSizeUtils, isFalse);
+        expect(cfg1.initializeDotEnv, isFalse);
+
+        final cfg2 = await promptUserPreferences(
+          parser.parse(['alias_app2', '-y', '--routing', 'auto_route']),
+          io: io,
+          logger: Logger(out: StringBuffer(), err: StringBuffer()),
+        );
+        expect(cfg2.routing, equals(RoutingOption.autoRoute));
+      },
+    );
   });
 
   // ---------------------------------------------------------------------------
