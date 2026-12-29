@@ -597,6 +597,701 @@ void main() {
 
       expect(out.toString(), contains('cd "${config.projectPath}"'));
     });
+
+    test(
+      'failure at flutter create rolls back partial directory and handles absent directory',
+      () async {
+        // Case A: flutter create created a partial dir before failing.
+        final partialRunner = _FakeProcessRunner((exe, args, cwd) async {
+          await Directory(args.last).create(recursive: true);
+          return ProcessResult(1, 1, '', 'flutter create crashed');
+        });
+        final config = Config(
+          projectName: 'create_fail_partial',
+          outputDirectory: tempDir.path,
+          stateManagement: StateManagementOption.none,
+          routing: RoutingOption.none,
+          useFlexColorScheme: false,
+          createLocalStorageService: false,
+          initializeSizeUtils: false,
+          initializeDotEnv: false,
+        );
+        await expectLater(
+          () => scaffoldProject(
+            config,
+            processRunner: partialRunner,
+            logger: Logger(
+              out: StringBuffer(),
+              err: StringBuffer(),
+              useColorOut: false,
+              useColorErr: false,
+            ),
+            handleSignals: false,
+          ),
+          throwsA(
+            isA<ScaffoldException>()
+                .having((e) => e.message, 'message', contains('Creating'))
+                .having(
+                  (e) => e.details,
+                  'details',
+                  contains('flutter create crashed'),
+                ),
+          ),
+        );
+        expect(await Directory(config.projectPath).exists(), isFalse);
+
+        // Case B: flutter create failed before creating any directory.
+        final noDirRunner = _FakeProcessRunner((exe, args, cwd) async {
+          return ProcessResult(1, 1, '', 'sdk unavailable');
+        });
+        final configNoDir = config.copyWith(projectName: 'create_fail_nodir');
+        await expectLater(
+          () => scaffoldProject(
+            configNoDir,
+            processRunner: noDirRunner,
+            logger: Logger(
+              out: StringBuffer(),
+              err: StringBuffer(),
+              useColorOut: false,
+              useColorErr: false,
+            ),
+            handleSignals: false,
+          ),
+          throwsA(
+            isA<ScaffoldException>().having(
+              (e) => e.details,
+              'details',
+              contains('sdk unavailable'),
+            ),
+          ),
+        );
+        expect(await Directory(configNoDir.projectPath).exists(), isFalse);
+      },
+    );
+
+    test(
+      'failure at flutter pub add --dev rolls back newly created project dir',
+      () async {
+        final runner = _FakeProcessRunner((exe, args, cwd) async {
+          if (exe == 'flutter' && args.first == 'create') {
+            await _simulateFlutterCreate(args.last);
+            return ProcessResult(1, 0, 'created', '');
+          }
+          if (exe == 'flutter' &&
+              args.length >= 3 &&
+              args[0] == 'pub' &&
+              args[1] == 'add' &&
+              args[2] == '--dev') {
+            return ProcessResult(1, 1, '', 'dev dep resolution failed');
+          }
+          return ProcessResult(1, 0, 'ok', '');
+        });
+
+        final config = Config(
+          projectName: 'dev_dep_fail',
+          outputDirectory: tempDir.path,
+          stateManagement: StateManagementOption.none,
+          routing: RoutingOption.autoRoute,
+          useFlexColorScheme: false,
+          createLocalStorageService: false,
+          initializeSizeUtils: false,
+          initializeDotEnv: false,
+        );
+
+        await expectLater(
+          () => scaffoldProject(
+            config,
+            processRunner: runner,
+            logger: Logger(
+              out: StringBuffer(),
+              err: StringBuffer(),
+              useColorOut: false,
+              useColorErr: false,
+            ),
+            handleSignals: false,
+          ),
+          throwsA(
+            isA<ScaffoldException>().having(
+              (e) => e.details,
+              'details',
+              contains('dev dep resolution failed'),
+            ),
+          ),
+        );
+        expect(await Directory(config.projectPath).exists(), isFalse);
+      },
+    );
+
+    test(
+      'failure at dart run build_runner rolls back newly created project dir',
+      () async {
+        final runner = _FakeProcessRunner((exe, args, cwd) async {
+          if (exe == 'flutter' && args.first == 'create') {
+            await _simulateFlutterCreate(args.last);
+          }
+          if (exe == 'dart' &&
+              args.length >= 2 &&
+              args[0] == 'run' &&
+              args[1] == 'build_runner') {
+            return ProcessResult(1, 1, '', 'build_runner conflict');
+          }
+          return ProcessResult(1, 0, 'ok', '');
+        });
+
+        final config = Config(
+          projectName: 'build_runner_fail',
+          outputDirectory: tempDir.path,
+          stateManagement: StateManagementOption.none,
+          routing: RoutingOption.autoRoute,
+          useFlexColorScheme: false,
+          createLocalStorageService: false,
+          initializeSizeUtils: false,
+          initializeDotEnv: false,
+        );
+
+        await expectLater(
+          () => scaffoldProject(
+            config,
+            processRunner: runner,
+            logger: Logger(
+              out: StringBuffer(),
+              err: StringBuffer(),
+              useColorOut: false,
+              useColorErr: false,
+            ),
+            handleSignals: false,
+          ),
+          throwsA(
+            isA<ScaffoldException>()
+                .having((e) => e.message, 'message', contains('build_runner'))
+                .having(
+                  (e) => e.details,
+                  'details',
+                  contains('build_runner conflict'),
+                ),
+          ),
+        );
+        expect(await Directory(config.projectPath).exists(), isFalse);
+      },
+    );
+
+    test(
+      'failure at dart format . rolls back newly created project dir',
+      () async {
+        final runner = _FakeProcessRunner((exe, args, cwd) async {
+          if (exe == 'flutter' && args.first == 'create') {
+            await _simulateFlutterCreate(args.last);
+          }
+          if (exe == 'dart' && args.first == 'format') {
+            return ProcessResult(1, 1, '', 'format failed');
+          }
+          return ProcessResult(1, 0, 'ok', '');
+        });
+
+        final config = Config(
+          projectName: 'format_fail',
+          outputDirectory: tempDir.path,
+          stateManagement: StateManagementOption.none,
+          routing: RoutingOption.none,
+          useFlexColorScheme: false,
+          createLocalStorageService: false,
+          initializeSizeUtils: false,
+          initializeDotEnv: false,
+        );
+
+        await expectLater(
+          () => scaffoldProject(
+            config,
+            processRunner: runner,
+            logger: Logger(
+              out: StringBuffer(),
+              err: StringBuffer(),
+              useColorOut: false,
+              useColorErr: false,
+            ),
+            handleSignals: false,
+          ),
+          throwsA(
+            isA<ScaffoldException>()
+                .having((e) => e.message, 'message', contains('Formatting'))
+                .having((e) => e.details, 'details', contains('format failed')),
+          ),
+        );
+        expect(await Directory(config.projectPath).exists(), isFalse);
+      },
+    );
+
+    test(
+      'missing pubspec.yaml with initializeDotEnv throws ScaffoldException and rolls back',
+      () async {
+        final runner = _FakeProcessRunner((exe, args, cwd) async {
+          if (exe == 'flutter' && args.first == 'create') {
+            await Directory(args.last).create(recursive: true);
+          }
+          return ProcessResult(1, 0, 'ok', '');
+        });
+
+        final config = Config(
+          projectName: 'no_pubspec_app',
+          outputDirectory: tempDir.path,
+          stateManagement: StateManagementOption.none,
+          routing: RoutingOption.none,
+          useFlexColorScheme: false,
+          createLocalStorageService: false,
+          initializeSizeUtils: false,
+          initializeDotEnv: true,
+        );
+
+        await expectLater(
+          () => scaffoldProject(
+            config,
+            processRunner: runner,
+            logger: Logger(
+              out: StringBuffer(),
+              err: StringBuffer(),
+              useColorOut: false,
+              useColorErr: false,
+            ),
+            handleSignals: false,
+          ),
+          throwsA(
+            isA<ScaffoldException>().having(
+              (e) => e.message,
+              'message',
+              contains('pubspec.yaml'),
+            ),
+          ),
+        );
+        expect(await Directory(config.projectPath).exists(), isFalse);
+      },
+    );
+
+    test(
+      'missing .gitignore with initializeDotEnv warns on stderr and still patches pubspec.yaml',
+      () async {
+        final err = StringBuffer();
+        final runner = _FakeProcessRunner((exe, args, cwd) async {
+          if (exe == 'flutter' && args.first == 'create') {
+            final dir = Directory(args.last);
+            await dir.create(recursive: true);
+            await File('${args.last}/pubspec.yaml').writeAsString('''
+name: no_gitignore_app
+
+flutter:
+  uses-material-design: true
+''');
+          }
+          return ProcessResult(1, 0, 'ok', '');
+        });
+
+        final config = Config(
+          projectName: 'no_gitignore_app',
+          outputDirectory: tempDir.path,
+          stateManagement: StateManagementOption.none,
+          routing: RoutingOption.none,
+          useFlexColorScheme: false,
+          createLocalStorageService: false,
+          initializeSizeUtils: false,
+          initializeDotEnv: true,
+        );
+
+        await scaffoldProject(
+          config,
+          processRunner: runner,
+          logger: Logger(
+            out: StringBuffer(),
+            err: err,
+            useColorOut: false,
+            useColorErr: false,
+          ),
+          handleSignals: false,
+        );
+
+        expect(err.toString(), contains('No .gitignore found'));
+        final pubspec =
+            await File('${config.projectPath}/pubspec.yaml').readAsString();
+        expect(pubspec, contains('  assets:\n    - .env\n'));
+      },
+    );
+
+    test(
+      'ProcessException and ScaffoldException from runner propagate and roll back partial dir',
+      () async {
+        // ScaffoldException from runner.
+        final scaffoldErrRunner = _FakeProcessRunner((exe, args, cwd) async {
+          if (exe == 'flutter' && args.first == 'create') {
+            await _simulateFlutterCreate(args.last);
+            return ProcessResult(1, 0, 'ok', '');
+          }
+          throw const ScaffoldException(
+            'Runner timed out',
+            details: 'deadline exceeded',
+          );
+        });
+        final config1 = Config(
+          projectName: 'runner_scaffold_err',
+          outputDirectory: tempDir.path,
+          stateManagement: StateManagementOption.provider,
+          routing: RoutingOption.none,
+          useFlexColorScheme: false,
+          createLocalStorageService: false,
+          initializeSizeUtils: false,
+          initializeDotEnv: false,
+        );
+        await expectLater(
+          () => scaffoldProject(
+            config1,
+            processRunner: scaffoldErrRunner,
+            logger: Logger(out: StringBuffer(), err: StringBuffer()),
+            handleSignals: false,
+          ),
+          throwsA(
+            isA<ScaffoldException>().having(
+              (e) => e.message,
+              'message',
+              equals('Runner timed out'),
+            ),
+          ),
+        );
+        expect(await Directory(config1.projectPath).exists(), isFalse);
+
+        // ProcessException from runner.
+        final processErrRunner = _FakeProcessRunner((exe, args, cwd) async {
+          if (exe == 'flutter' && args.first == 'create') {
+            await _simulateFlutterCreate(args.last);
+            return ProcessResult(1, 0, 'ok', '');
+          }
+          throw const ProcessException('flutter', ['pub', 'add'], 'not found');
+        });
+        final config2 = config1.copyWith(projectName: 'runner_process_err');
+        await expectLater(
+          () => scaffoldProject(
+            config2,
+            processRunner: processErrRunner,
+            logger: Logger(out: StringBuffer(), err: StringBuffer()),
+            handleSignals: false,
+          ),
+          throwsA(isA<ProcessException>()),
+        );
+        expect(await Directory(config2.projectPath).exists(), isFalse);
+      },
+    );
+
+    test(
+      'symlinked --output directory pointing to valid dir succeeds',
+      () async {
+        final realOut = Directory('${tempDir.path}/real_out');
+        await realOut.create();
+        final linkOut = Link('${tempDir.path}/linked_out');
+        await linkOut.create(realOut.path);
+
+        final runner = _FakeProcessRunner((exe, args, cwd) async {
+          if (exe == 'flutter' && args.first == 'create') {
+            await _simulateFlutterCreate(args.last);
+          }
+          return ProcessResult(1, 0, 'ok', '');
+        });
+
+        final config = Config(
+          projectName: 'symlink_out_app',
+          outputDirectory: linkOut.path,
+          stateManagement: StateManagementOption.none,
+          routing: RoutingOption.none,
+          useFlexColorScheme: false,
+          createLocalStorageService: false,
+          initializeSizeUtils: false,
+          initializeDotEnv: false,
+        );
+
+        await scaffoldProject(
+          config,
+          processRunner: runner,
+          logger: Logger(
+            out: StringBuffer(),
+            err: StringBuffer(),
+            useColorOut: false,
+            useColorErr: false,
+          ),
+          handleSignals: false,
+        );
+
+        expect(
+          Directory('${realOut.path}/symlink_out_app').existsSync(),
+          isTrue,
+        );
+        expect(
+          File('${realOut.path}/symlink_out_app/lib/main.dart').existsSync(),
+          isTrue,
+        );
+      },
+    );
+
+    test(
+      'dangling symlink as --output throws ScaffoldException before creating anything',
+      () async {
+        final danglingOut = Link('${tempDir.path}/dangling_out');
+        await danglingOut.create('${tempDir.path}/missing_target');
+
+        final runner = _FakeProcessRunner((_, __, ___) async {
+          fail('ProcessRunner should not be called for dangling --output');
+        });
+
+        final config = Config(
+          projectName: 'app_under_dangling',
+          outputDirectory: danglingOut.path,
+          stateManagement: StateManagementOption.none,
+          routing: RoutingOption.none,
+          useFlexColorScheme: false,
+          createLocalStorageService: false,
+          initializeSizeUtils: false,
+          initializeDotEnv: false,
+        );
+
+        await expectLater(
+          () => scaffoldProject(
+            config,
+            processRunner: runner,
+            logger: Logger(out: StringBuffer(), err: StringBuffer()),
+            handleSignals: false,
+          ),
+          throwsA(
+            isA<ScaffoldException>().having(
+              (e) => e.message,
+              'message',
+              contains('not a directory'),
+            ),
+          ),
+        );
+        expect(runner.calls, isEmpty);
+        expect(
+          Directory('${tempDir.path}/missing_target').existsSync(),
+          isFalse,
+        );
+      },
+    );
+
+    test(
+      'emits dynamic step counts [1/3]..[3/3], [1/4]..[4/4], [1/5]..[5/5] with elapsed time',
+      () async {
+        Future<String> runFor(Config config) async {
+          final out = StringBuffer();
+          final runner = _FakeProcessRunner((exe, args, cwd) async {
+            if (exe == 'flutter' && args.first == 'create') {
+              await _simulateFlutterCreate(args.last);
+            }
+            return ProcessResult(1, 0, 'ok', '');
+          });
+          await scaffoldProject(
+            config,
+            processRunner: runner,
+            logger: Logger(
+              out: out,
+              err: StringBuffer(),
+              useColorOut: false,
+              useColorErr: false,
+            ),
+            handleSignals: false,
+          );
+          return out.toString();
+        }
+
+        // Minimal: 3 steps.
+        final out3 = await runFor(
+          Config(
+            projectName: 'steps_3',
+            outputDirectory: tempDir.path,
+            stateManagement: StateManagementOption.none,
+            routing: RoutingOption.none,
+            useFlexColorScheme: false,
+            createLocalStorageService: false,
+            initializeSizeUtils: false,
+            initializeDotEnv: false,
+          ),
+        );
+        for (var i = 1; i <= 3; i++) {
+          expect(out3, contains('[$i/3]'));
+        }
+        expect(out3, isNot(contains('[4/')));
+        expect(out3, matches(RegExp(r'in \d+\.\ds!')));
+
+        // With deps: 4 steps.
+        final out4 = await runFor(
+          Config(
+            projectName: 'steps_4',
+            outputDirectory: tempDir.path,
+            stateManagement: StateManagementOption.provider,
+            routing: RoutingOption.none,
+            useFlexColorScheme: false,
+            createLocalStorageService: false,
+            initializeSizeUtils: false,
+            initializeDotEnv: false,
+          ),
+        );
+        for (var i = 1; i <= 4; i++) {
+          expect(out4, contains('[$i/4]'));
+        }
+        expect(out4, isNot(contains('[5/')));
+        expect(out4, matches(RegExp(r'in \d+\.\ds!')));
+
+        // With deps + build_runner: 5 steps.
+        final out5 = await runFor(
+          Config(
+            projectName: 'steps_5',
+            outputDirectory: tempDir.path,
+            stateManagement: StateManagementOption.riverpod,
+            routing: RoutingOption.autoRoute,
+            useFlexColorScheme: false,
+            createLocalStorageService: false,
+            initializeSizeUtils: false,
+            initializeDotEnv: false,
+          ),
+        );
+        for (var i = 1; i <= 5; i++) {
+          expect(out5, contains('[$i/5]'));
+        }
+        expect(out5, matches(RegExp(r'in \d+\.\ds!')));
+      },
+    );
+
+    test(
+      'quiet mode suppresses progress and next-steps on stdout while keeping warnings on stderr',
+      () async {
+        final out = StringBuffer();
+        final err = StringBuffer();
+        final runner = _FakeProcessRunner((exe, args, cwd) async {
+          if (exe == 'flutter' && args.first == 'create') {
+            final dir = Directory(args.last);
+            await dir.create(recursive: true);
+            await File('${args.last}/pubspec.yaml').writeAsString('''
+name: quiet_app
+
+flutter:
+  uses-material-design: true
+''');
+          }
+          return ProcessResult(1, 0, 'ok', '');
+        });
+
+        final config = Config(
+          projectName: 'quiet_app',
+          outputDirectory: tempDir.path,
+          stateManagement: StateManagementOption.none,
+          routing: RoutingOption.none,
+          useFlexColorScheme: false,
+          createLocalStorageService: false,
+          initializeSizeUtils: false,
+          initializeDotEnv: true,
+          quiet: true,
+        );
+
+        await scaffoldProject(
+          config,
+          processRunner: runner,
+          logger: Logger(
+            out: out,
+            err: err,
+            quiet: true,
+            useColorOut: false,
+            useColorErr: false,
+          ),
+          handleSignals: false,
+        );
+
+        expect(out.toString(), isEmpty);
+        expect(err.toString(), contains('No .gitignore found'));
+      },
+    );
+
+    test(
+      'minimal scaffold omits --org, --platforms, and --description args',
+      () async {
+        final runner = _FakeProcessRunner((exe, args, cwd) async {
+          if (exe == 'flutter' && args.first == 'create') {
+            await _simulateFlutterCreate(args.last);
+          }
+          return ProcessResult(1, 0, 'ok', '');
+        });
+
+        final config = Config(
+          projectName: 'minimal_app',
+          outputDirectory: tempDir.path,
+          stateManagement: StateManagementOption.none,
+          routing: RoutingOption.none,
+          useFlexColorScheme: false,
+          createLocalStorageService: false,
+          initializeSizeUtils: false,
+          initializeDotEnv: false,
+        );
+
+        await scaffoldProject(
+          config,
+          processRunner: runner,
+          logger: Logger(
+            out: StringBuffer(),
+            err: StringBuffer(),
+            useColorOut: false,
+            useColorErr: false,
+          ),
+          handleSignals: false,
+        );
+
+        expect(runner.calls, hasLength(2));
+        expect(
+          runner.calls.first.arguments,
+          equals([
+            'create',
+            '--project-name',
+            'minimal_app',
+            config.projectPath,
+          ]),
+        );
+        expect(runner.calls.first.arguments, isNot(contains('--org')));
+        expect(runner.calls.first.arguments, isNot(contains('--platforms')));
+        expect(runner.calls.first.arguments, isNot(contains('--description')));
+        expect(runner.calls[1].arguments, equals(['format', '.']));
+      },
+    );
+
+    test(
+      'minimal scaffold with outputDirectory null passes bare project name to flutter create',
+      () async {
+        const bareName = 'cfa_nonexistent_bare_check_xyz';
+        final runner = _FakeProcessRunner((exe, args, cwd) async {
+          return ProcessResult(1, 1, '', 'intentional stop');
+        });
+
+        const config = Config(
+          projectName: bareName,
+          stateManagement: StateManagementOption.none,
+          routing: RoutingOption.none,
+          useFlexColorScheme: false,
+          createLocalStorageService: false,
+          initializeSizeUtils: false,
+          initializeDotEnv: false,
+        );
+
+        await expectLater(
+          () => scaffoldProject(
+            config,
+            processRunner: runner,
+            logger: Logger(
+              out: StringBuffer(),
+              err: StringBuffer(),
+              useColorOut: false,
+              useColorErr: false,
+            ),
+            handleSignals: false,
+          ),
+          throwsA(isA<ScaffoldException>()),
+        );
+
+        expect(runner.calls, hasLength(1));
+        expect(
+          runner.calls.first.arguments,
+          equals(['create', '--project-name', bareName, bareName]),
+        );
+      },
+    );
   });
 
   group('SystemProcessRunner', () {
