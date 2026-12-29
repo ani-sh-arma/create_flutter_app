@@ -11,8 +11,9 @@ We welcome contributions to `create_flutter_app`! By contributing, you help us i
     *   [Pull Requests](#pull-requests)
 *   [Development Setup](#development-setup)
     *   [Prerequisites](#prerequisites)
+    *   [Project Structure](#project-structure)
     *   [Cloning the Repository](#cloning-the-repository)
-    *   [Running Tests](#running-tests)
+    *   [Running Tests, Evals & Benchmarks](#running-tests-evals--benchmarks)
     *   [Code Style and Linting](#code-style-and-linting)
 
 ## Code of Conduct
@@ -61,6 +62,24 @@ If you're looking to make your first contribution, look for issues labeled `good
 *   [Dart SDK](https://dart.dev/get-dart) (`^3.7.2`, as specified in `pubspec.yaml`)
 *   Git
 
+### Project Structure
+
+```text
+bin/create_flutter_app.dart      CLI entry point
+lib/create_flutter_app.dart      Public barrel library
+lib/cli.dart                     ArgParser, validators, and prompt orchestration
+lib/config.dart                  Immutable Config, StateManagementOption, RoutingOption
+lib/logger.dart                  Per-stream ANSI/NO_COLOR/quiet-aware Logger
+lib/scaffolder.dart              End-to-end project scaffolder and rollback handling
+lib/templates.dart               Public template facade
+lib/version.dart                 Single-source packageVersion
+lib/src/                         CliTheme, PromptIO, ProcessRunner, Spinner, ScaffoldPlan, FilePatchers, Exceptions
+lib/src/templates/               Modular code generators (main, home_page, theme, widget_test, features, state)
+test/                            Unit, matrix, process runner, spinner, theme, and compiled binary tests
+tool/bench.dart                  Reproducible microbenchmark & live E2E benchmark suite
+tool/eval.dart                   3,474-check exhaustive combination & adversarial eval harness
+```
+
 ### Cloning the Repository
 
 ```sh
@@ -69,30 +88,41 @@ cd create_flutter_app
 dart pub get
 ```
 
-### Running Tests
+### Running Tests, Evals & Benchmarks
 
-To run the test suite for the project:
+To run the test suite, evaluation harness, and performance benchmarks:
 
 ```sh
+# Unit, matrix, and compiled CLI binary tests
 dart test
+
+# Exhaustive 3,474-check evaluation harness
+dart run tool/eval.dart
+
+# Microbenchmarks (add --e2e to include live Flutter scaffolding runs)
+dart run tool/bench.dart --runs 5
+dart run tool/bench.dart --compare baseline.json current.json
 ```
 
 ### Code Style and Linting
 
-This project uses `dart format` and `lints` with strict analysis options (`strict-casts`, `strict-inference`, `strict-raw-types`, `avoid_print`, `unawaited_futures`). Before submitting a pull request, run the full verification loop:
+This project uses `dart format` and `lints` with strict analysis options (`strict-casts`, `strict-inference`, `strict-raw-types`, `public_member_api_docs`, `always_declare_return_types`, `avoid_print`, `cancel_subscriptions`, `prefer_final_locals`, `unawaited_futures`, `directives_ordering`). Before submitting a pull request, run the full verification loop:
 
 ```sh
 dart format --output=none --set-exit-if-changed .
 dart analyze --fatal-infos
+dart doc --validate-links
 dart test
+dart run tool/eval.dart
+dart pub publish --dry-run
 ```
 
 ### Generating Documentation
 
-To generate API documentation for the project, you can use the `dart doc` tool:
+To generate and validate API documentation for the project, use `dart doc`:
 
 ```sh
-dart doc
+dart doc --validate-links
 ```
 
 This will generate HTML documentation in the `doc/api` directory. You can then open `doc/api/index.html` in your browser to view the documentation.

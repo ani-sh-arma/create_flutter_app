@@ -14,9 +14,12 @@
 - **Added** `flutter_dotenv` setup with `.env` and `.env.example` generation, automatic `pubspec.yaml` asset registration, and exact-line `.gitignore` patching.
 - **Added** BLoC / Cubit (`CounterCubit`) and Riverpod (`NotifierProvider`) scaffolding.
 - **Added** matching, passing `test/widget_test.dart` generation for every state management and routing combination.
-- **Added** `dart format .` pass applied to generated projects after scaffolding.
-- **Improved** CLI reliability with typed exceptions (`CliUsageException`, `UserCancelledException`, `ScaffoldException`), EOF-safe interactive prompting, `NO_COLOR`-aware logger with stdout/stderr separation, injectable `ProcessRunner` (with Windows caret escaping and stdout/stderr diagnostics), modular immutable templates, and safe rollback/SIGINT cleanup.
-- **Improved** project quality with stricter analysis options, expanded unit tests, CI hardening (Dart `3.7.2` + `stable` matrix, publish dry-run, and compiled binary smoke test), and updated documentation.
+- **Added** `dart format lib test` pass applied to generated projects after scaffolding.
+- **Added** reproducible benchmark suite (`tool/bench.dart` with microbenchmarks, `--e2e`, `--json`, and `--compare`) and 3,474-check evaluation harness (`tool/eval.dart` covering all 3,072 combinations, Dart syntax validity, adversarial edge cases, CLI contracts, and rollback integrity).
+- **Improved** CLI UI & UX with zero-dependency `CliTheme`, welcome banner, Clack-style vertical-rail interactive wizard with inline option descriptions, rounded `Configuration` and `Next steps` cards, bright cyan spinner frames, and styled `--help`.
+- **Improved** scaffolding and pure-Dart performance: `--no-pub` on `flutter create` when adding deps, single combined `flutter pub add` using `dev:` prefixes, parallel directory creation & file writes via `Future.wait`, zero-allocation ASCII validators, `LineSplitter` file patching, and single-pass `ScaffoldPlan` construction.
+- **Improved** CLI reliability with typed exceptions (`CliUsageException`, `UserCancelledException`, `ScaffoldException`), EOF-safe interactive prompting, `NO_COLOR`-aware logger with stdout/stderr separation, injectable `ProcessRunner` (with Windows caret escaping, timeouts, and stdout/stderr diagnostics), modular immutable templates, and safe rollback/`SIGINT`/`SIGTERM` cleanup.
+- **Improved** project quality with stricter analysis options (`strict-casts`, `strict-inference`, `strict-raw-types`, `public_member_api_docs`, `cancel_subscriptions`, `prefer_final_locals`, `unawaited_futures`, etc.), 162 passing tests, CI hardening (Dart `3.7.2` + `stable` matrix, `dart doc --validate-links`, publish dry-run, and compiled binary smoke test), and updated documentation.
 
 ## 1.0.0
 
