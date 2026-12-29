@@ -1,6 +1,9 @@
 /// Pure helpers for patching existing generated project files.
 library;
 
+import 'dart:convert';
+
+const _lineSplitter = LineSplitter();
 final _flutterSectionRegex = RegExp(r'^flutter:\s*(?:#.*)?$');
 final _activeAssetsRegex = RegExp(r'^(\s+)assets:\s*(?:#.*)?$');
 final _flowEmptyAssetsRegex = RegExp(r'^(\s+)assets:\s*\[\s*\]\s*(?:#.*)?$');
@@ -19,10 +22,7 @@ final _envAssetEntryRegex = RegExp(
 String addEnvAssetToPubspec(String pubspecContent) {
   final eol = pubspecContent.contains('\r\n') ? '\r\n' : '\n';
   final hadTrailingNewline = pubspecContent.endsWith('\n');
-  final lines = pubspecContent.split(RegExp(r'\r?\n'));
-  if (hadTrailingNewline && lines.isNotEmpty && lines.last.isEmpty) {
-    lines.removeLast();
-  }
+  final lines = _lineSplitter.convert(pubspecContent);
 
   final flutterIdx = lines.indexWhere(_flutterSectionRegex.hasMatch);
   if (flutterIdx == -1) {
@@ -142,7 +142,7 @@ String addEnvAssetToPubspec(String pubspecContent) {
 /// satisfy the check.
 String addEnvToGitignore(String gitignoreContent) {
   final eol = gitignoreContent.contains('\r\n') ? '\r\n' : '\n';
-  final lines = gitignoreContent.split(RegExp(r'\r?\n'));
+  final lines = _lineSplitter.convert(gitignoreContent);
 
   var hasDotEnv = false;
   var hasWildcardEnv = false;

@@ -12,6 +12,7 @@ import 'package:create_flutter_app/src/spinner.dart';
 const _defaultCommandTimeout = Duration(minutes: 5);
 const _defaultBuildRunnerTimeout = Duration(minutes: 10);
 const _defaultFormatTimeout = Duration(minutes: 2);
+final _safePathCharsRegex = RegExp(r'^[a-zA-Z0-9_./\\:-]+$');
 
 /// Scaffolds a new Flutter project based on the provided [config].
 ///
@@ -21,13 +22,15 @@ const _defaultFormatTimeout = Duration(minutes: 2);
 ///
 /// Orchestrates:
 /// 1. `flutter create` with `--project-name`, optional `--org`, `--platforms`,
-///    `--description`, and target path.
+///    `--description`, `--no-pub` (when extra dependencies will be added), and
+///    target path.
 /// 2. Patching `pubspec.yaml` / `.gitignore` and writing `.env` / `.env.example`
 ///    before `flutter pub add` when `.env` is enabled.
-/// 3. `flutter pub add` for runtime and dev dependencies.
+/// 3. A single combined `flutter pub add` for runtime and dev dependencies
+///    (prefixing dev dependencies with `dev:`).
 /// 4. Writing generated files and `.gitkeep` placeholders for empty directories.
-/// 5. `dart run build_runner build --delete-conflicting-outputs` (for AutoRoute).
-/// 6. `dart format .`
+/// 5. `dart run build_runner build --delete-conflicting-outputs` (for codegen).
+/// 6. `dart format lib test`
 ///
 /// Throws [ScaffoldException] on validation, filesystem, or command failures
 /// and rolls back any newly created project directory.
@@ -143,7 +146,13 @@ Future<void> scaffoldProject(
     )..start();
     activeSpinner = createSpinner;
     createdProjectDir = true;
-    await _createProject(config, runner, log, timeout: defaultTimeout);
+    await _createProject(
+      config,
+      runner,
+      log,
+      hasDeps: hasDeps,
+      timeout: defaultTimeout,
+    );
     createSpinner.succeed('[$step/$totalSteps] Created Flutter project');
     activeSpinner = null;
 
@@ -210,7 +219,7 @@ Future<void> scaffoldProject(
     await _runOrThrow(
       runner,
       'dart',
-      ['format', '.'],
+      ['format', 'lib', 'test'],
       workingDirectory: projectDir.path,
       errorTitle: 'Formatting project failed',
       logger: log,
@@ -321,12 +330,14 @@ Future<void> _createProject(
   Config config,
   ProcessRunner runner,
   Logger log, {
+  required bool hasDeps,
   required Duration timeout,
 }) async {
   final args = <String>[
     'create',
     '--project-name',
     config.projectName,
+    if (hasDeps) '--no-pub',
     if (config.org != null && config.org!.isNotEmpty) ...['--org', config.org!],
     if (config.platforms != null && config.platforms!.isNotEmpty) ...[
       '--platforms',
@@ -354,37 +365,62 @@ Future<void> _setupDotEnvFiles(
   ScaffoldPlan plan,
   Logger log,
 ) async {
-  for (final relPath in const ['.env', '.env.example']) {
-    final content = plan.filesToWrite[relPath];
-    if (content == null) continue;
-    final file = File(_joinPath(projectDir.path, relPath));
-    await file.parent.create(recursive: true);
-    await file.writeAsString(content);
-    log.debug('Generated: ${file.path}');
+  final envEntries = <MapEntry<File, String>>[
+    for (final relPath in const ['.env', '.env.example'])
+      if (plan.filesToWrite[relPath] case final content?)
+        MapEntry(File(_joinPath(projectDir.path, relPath)), content),
+  ];
+  if (envEntries.isNotEmpty) {
+    await projectDir.create(recursive: true);
+    await Future.wait([
+      for (final entry in envEntries)
+        entry.key.writeAsString(entry.value).then((_) {
+          log.debug('Generated: ${entry.key.path}');
+        }),
+    ]);
   }
 
   final pubspecFile = File(_joinPath(projectDir.path, 'pubspec.yaml'));
-  if (!await pubspecFile.exists()) {
+  final gitignoreFile = File(_joinPath(projectDir.path, '.gitignore'));
+  final existsResults = await Future.wait([
+    pubspecFile.exists(),
+    gitignoreFile.exists(),
+  ]);
+  final pubspecExists = existsResults[0];
+  final gitignoreExists = existsResults[1];
+
+  if (!pubspecExists) {
     throw ScaffoldException(
       'Expected pubspec.yaml at ${pubspecFile.path} to register .env asset.',
     );
   }
-  final pubspecContent = await pubspecFile.readAsString();
-  final updatedPubspec = addEnvAssetToPubspec(pubspecContent);
-  await pubspecFile.writeAsString(updatedPubspec);
-  log.debug('Patched: ${pubspecFile.path}');
 
-  final gitignoreFile = File(_joinPath(projectDir.path, '.gitignore'));
-  if (await gitignoreFile.exists()) {
-    final existing = await gitignoreFile.readAsString();
-    final updatedGitignore = addEnvToGitignore(existing);
-    await gitignoreFile.writeAsString(updatedGitignore);
-    log.debug('Patched: ${gitignoreFile.path}');
+  final readResults = await Future.wait<String>([
+    pubspecFile.readAsString(),
+    if (gitignoreExists) gitignoreFile.readAsString(),
+  ]);
+
+  final updatedPubspec = addEnvAssetToPubspec(readResults[0]);
+  final writes = <Future<void>>[
+    pubspecFile.writeAsString(updatedPubspec).then((_) {
+      log.debug('Patched: ${pubspecFile.path}');
+    }),
+  ];
+
+  if (gitignoreExists) {
+    final updatedGitignore = addEnvToGitignore(readResults[1]);
+    writes.add(
+      gitignoreFile.writeAsString(updatedGitignore).then((_) {
+        log.debug('Patched: ${gitignoreFile.path}');
+      }),
+    );
   } else {
     log.warning(
       'No .gitignore found at ${gitignoreFile.path}; skipped adding .env entries.',
     );
   }
+
+  await Future.wait(writes);
 }
 
 Future<void> _addDependencies(
@@ -394,33 +430,22 @@ Future<void> _addDependencies(
   Logger log, {
   required Duration timeout,
 }) async {
-  if (plan.runtimeDependencies.isNotEmpty) {
-    log.debug(
-      'Adding runtime dependencies: ${plan.runtimeDependencies.join(', ')}',
-    );
-    await _runOrThrow(
-      runner,
-      'flutter',
-      ['pub', 'add', ...plan.runtimeDependencies],
-      workingDirectory: projectDir.path,
-      errorTitle: 'Adding runtime dependencies failed',
-      logger: log,
-      timeout: timeout,
-    );
-  }
+  final specs = <String>[
+    ...plan.runtimeDependencies,
+    for (final dep in plan.devDependencies) 'dev:$dep',
+  ];
+  if (specs.isEmpty) return;
 
-  if (plan.devDependencies.isNotEmpty) {
-    log.debug('Adding dev dependencies: ${plan.devDependencies.join(', ')}');
-    await _runOrThrow(
-      runner,
-      'flutter',
-      ['pub', 'add', '--dev', ...plan.devDependencies],
-      workingDirectory: projectDir.path,
-      errorTitle: 'Adding dev dependencies failed',
-      logger: log,
-      timeout: timeout,
-    );
-  }
+  log.debug('Adding dependencies: ${specs.join(', ')}');
+  await _runOrThrow(
+    runner,
+    'flutter',
+    ['pub', 'add', ...specs],
+    workingDirectory: projectDir.path,
+    errorTitle: 'Adding dependencies failed',
+    logger: log,
+    timeout: timeout,
+  );
 }
 
 Future<void> _writeProjectFiles(
@@ -429,26 +454,43 @@ Future<void> _writeProjectFiles(
   ScaffoldPlan plan,
   Logger log,
 ) async {
+  final filesToCreate = <MapEntry<File, String>>[];
+  final dirPaths = <String>{};
+
   for (final entry in plan.filesToWrite.entries) {
     if (config.initializeDotEnv &&
         (entry.key == '.env' || entry.key == '.env.example')) {
       continue;
     }
     final file = File(_joinPath(projectDir.path, entry.key));
-    await file.parent.create(recursive: true);
-    await file.writeAsString(entry.value);
-    log.debug('Generated: ${file.path}');
+    dirPaths.add(file.parent.path);
+    filesToCreate.add(MapEntry(file, entry.value));
   }
 
+  final gitkeepFiles = <File>[];
   for (final relDir in plan.emptyDirectoriesForGitkeep) {
-    final dir = Directory(_joinPath(projectDir.path, relDir));
-    await dir.create(recursive: true);
-    final gitkeep = File(_joinPath(dir.path, '.gitkeep'));
-    if (!await gitkeep.exists()) {
-      await gitkeep.create();
-    }
-    log.debug('Created empty directory placeholder: ${gitkeep.path}');
+    final dirPath = _joinPath(projectDir.path, relDir);
+    dirPaths.add(dirPath);
+    gitkeepFiles.add(File(_joinPath(dirPath, '.gitkeep')));
   }
+
+  await Future.wait([
+    for (final dirPath in dirPaths) Directory(dirPath).create(recursive: true),
+  ]);
+
+  await Future.wait([
+    for (final entry in filesToCreate)
+      entry.key.writeAsString(entry.value).then((_) {
+        log.debug('Generated: ${entry.key.path}');
+      }),
+    for (final gitkeep in gitkeepFiles)
+      gitkeep.exists().then((exists) async {
+        if (!exists) {
+          await gitkeep.create();
+        }
+        log.debug('Created empty directory placeholder: ${gitkeep.path}');
+      }),
+  ]);
 }
 
 Future<void> _runOrThrow(
@@ -501,7 +543,7 @@ void _printNextSteps(Config config, ScaffoldPlan plan, Logger log) {
 }
 
 String _shellQuotePath(String path) {
-  if (RegExp(r'^[a-zA-Z0-9_./\\:-]+$').hasMatch(path)) {
+  if (_safePathCharsRegex.hasMatch(path)) {
     return path;
   }
   final escaped =

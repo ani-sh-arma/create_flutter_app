@@ -207,7 +207,7 @@ void main() {
         );
 
         final expectedPath = config.projectPath;
-        expect(runner.calls, hasLength(5));
+        expect(runner.calls, hasLength(4));
         expect(runner.calls[0].executable, equals('flutter'));
         expect(
           runner.calls[0].arguments,
@@ -215,6 +215,7 @@ void main() {
             'create',
             '--project-name',
             'demo_app',
+            '--no-pub',
             '--org',
             'com.example',
             expectedPath,
@@ -231,22 +232,14 @@ void main() {
             'flex_color_scheme:^8.2.0',
             'shared_preferences:^2.3.0',
             'flutter_dotenv',
+            'dev:auto_route_generator',
+            'dev:build_runner:^2.4.0',
           ]),
         );
         expect(runner.calls[1].workingDirectory, equals(expectedPath));
+        expect(runner.calls[2].executable, equals('dart'));
         expect(
           runner.calls[2].arguments,
-          equals([
-            'pub',
-            'add',
-            '--dev',
-            'auto_route_generator',
-            'build_runner:^2.4.0',
-          ]),
-        );
-        expect(runner.calls[3].executable, equals('dart'));
-        expect(
-          runner.calls[3].arguments,
           equals([
             'run',
             'build_runner',
@@ -254,8 +247,8 @@ void main() {
             '--delete-conflicting-outputs',
           ]),
         );
-        expect(runner.calls[4].executable, equals('dart'));
-        expect(runner.calls[4].arguments, equals(['format', '.']));
+        expect(runner.calls[3].executable, equals('dart'));
+        expect(runner.calls[3].arguments, equals(['format', 'lib', 'test']));
 
         // Generated files and selective .gitkeep placement.
         expect(File('$expectedPath/lib/main.dart').existsSync(), isTrue);
@@ -679,7 +672,7 @@ void main() {
     );
 
     test(
-      'failure at flutter pub add --dev rolls back newly created project dir',
+      'failure at combined flutter pub add with dev: deps rolls back newly created project dir',
       () async {
         final runner = _FakeProcessRunner((exe, args, cwd) async {
           if (exe == 'flutter' && args.first == 'create') {
@@ -690,7 +683,7 @@ void main() {
               args.length >= 3 &&
               args[0] == 'pub' &&
               args[1] == 'add' &&
-              args[2] == '--dev') {
+              args.any((arg) => arg.startsWith('dev:'))) {
             return ProcessResult(1, 1, '', 'dev dep resolution failed');
           }
           return ProcessResult(1, 0, 'ok', '');
@@ -785,7 +778,7 @@ void main() {
     );
 
     test(
-      'failure at dart format . rolls back newly created project dir',
+      'failure at dart format lib test rolls back newly created project dir',
       () async {
         final runner = _FakeProcessRunner((exe, args, cwd) async {
           if (exe == 'flutter' && args.first == 'create') {
@@ -1254,10 +1247,11 @@ flutter:
             config.projectPath,
           ]),
         );
+        expect(runner.calls.first.arguments, isNot(contains('--no-pub')));
         expect(runner.calls.first.arguments, isNot(contains('--org')));
         expect(runner.calls.first.arguments, isNot(contains('--platforms')));
         expect(runner.calls.first.arguments, isNot(contains('--description')));
-        expect(runner.calls[1].arguments, equals(['format', '.']));
+        expect(runner.calls[1].arguments, equals(['format', 'lib', 'test']));
       },
     );
 
