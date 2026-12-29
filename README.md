@@ -6,9 +6,11 @@ A simple CLI tool to scaffold Flutter projects with custom setups. Inspired by `
 
 ## 🚀 Features
 
-- Interactive prompts to configure your Flutter project
+- Modern Clack-style interactive wizard (`◆`/`│`/`└`) with welcome banner, inline option descriptions, and rounded `Configuration` & `Next steps` cards
+- Fast scaffolding pipeline: `--no-pub` on `flutter create` when adding deps, single combined `flutter pub add` (`dev:` prefix), parallel file writes, and scoped `dart format lib test`
+- TTY-safe animated spinner with dynamic `[k/N]` step progress, elapsed timing, and default subprocess timeouts
 - Non-interactive mode via CLI flags (with `--defaults` / `-y` for partial flag usage)
-- Dry-run mode to preview dependencies, generated files, and modified files without touching the file system
+- Dry-run mode to preview configuration, dependencies, generated files, and modified files without touching the file system
 - State management scaffolding: Provider, Riverpod (`NotifierProvider`), Riverpod Generator (`@riverpod`), BLoC/Cubit, or Signals (`signals_flutter`)
 - Routing scaffolding: GoRouter, GoRouter Typed (`@TypedGoRoute` + `go_router_builder`), or AutoRoute (runs `build_runner` automatically)
 - Optional `flex_color_scheme` (`^8.2.0`) and `google_fonts` (`^8.0.0`) theming setup (composable or standalone)
@@ -72,10 +74,24 @@ create_flutter_app my_app \
 Preview what would be created without modifying the file system:
 
 ```sh
-create_flutter_app demo_app --dry-run -y --state-management riverpod --routing auto-route --flex-color-scheme --local-storage --size-utils --dotenv
+create_flutter_app demo_app --dry-run -y \
+  --state-management riverpod-gen \
+  --routing go-router-typed \
+  --flex-color-scheme \
+  --google-fonts \
+  --secure-storage \
+  --drift \
+  --dotenv
 ```
 
-You can also import the programmatic API from the barrel library:
+Build a standalone native executable locally:
+
+```sh
+dart compile exe bin/create_flutter_app.dart -o build/create_flutter_app
+./build/create_flutter_app --version
+```
+
+You can also import the programmatic API (`Config`, `CliTheme`, `Logger`, `PromptIO`, `ProcessRunner`, `ScaffoldPlan`, `scaffoldProject`, etc.) from the barrel library:
 
 ```dart
 import 'package:create_flutter_app/create_flutter_app.dart';
@@ -110,12 +126,19 @@ import 'package:create_flutter_app/create_flutter_app.dart';
 | `--[no-]size-utils` | | Generate a `SizeUtils` helper for responsive design. Defaults to `false`. |
 | `--[no-]dotenv` | | Generate `.env` and `.env.example` files and `flutter_dotenv` setup. Defaults to `false`. |
 
-### Output Streams & `NO_COLOR`
+### Output Streams, `NO_COLOR` & Exit Codes
 
 - Standard informational, success, and dry-run output is written to `stdout`.
 - Warnings, errors, and `--verbose` debug logs are written to `stderr`.
 - `--quiet` (`-q`) suppresses informational, success, plain, and debug output while keeping warnings and errors on `stderr`.
 - ANSI color output is automatically disabled for non-TTY streams, when `--no-color` is passed, or when the `NO_COLOR` environment variable is set to a non-empty value.
+
+| Exit Code | Meaning |
+|---|---|
+| `0` | Success (`--help`, `--version`, `--dry-run`, or scaffold completed) |
+| `1` | Scaffolding, filesystem, subprocess, or unexpected error |
+| `64` | Invalid CLI usage, invalid flag/name/org/platforms, or missing non-interactive options (`EX_USAGE`) |
+| `130` | Cancelled by user (`SIGINT` / EOF) |
 
 ---
 
