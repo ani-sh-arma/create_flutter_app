@@ -5,6 +5,7 @@ export 'cli.dart';
 export 'config.dart';
 export 'logger.dart';
 export 'scaffolder.dart';
+export 'src/cli_theme.dart';
 export 'src/exceptions.dart';
 export 'src/file_patchers.dart';
 export 'src/process_runner.dart';

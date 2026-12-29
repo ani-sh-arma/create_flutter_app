@@ -177,9 +177,9 @@ void main() {
         final stdoutText = result.stdout.toString();
         expect(stdoutText, contains('riverpodGen'));
         expect(stdoutText, contains('goRouterTyped'));
-        expect(stdoutText, contains('GoogleFonts    : true'));
-        expect(stdoutText, contains('SecureStorage  : true'));
-        expect(stdoutText, contains('Drift          : true'));
+        expect(stdoutText, contains('GoogleFonts    : ● Enabled'));
+        expect(stdoutText, contains('SecureStorage  : ● Enabled'));
+        expect(stdoutText, contains('Drift          : ● Enabled'));
         expect(stdoutText, contains('riverpod_annotation'));
         expect(stdoutText, contains('riverpod_generator'));
         expect(stdoutText, contains('go_router_builder'));
