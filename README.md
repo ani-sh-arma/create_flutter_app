@@ -159,6 +159,26 @@ When running without flags (or with missing options and without `-y`), `create_f
 
 ---
 
+## ⚡ Benchmarks & Evaluation Suite
+
+Run the built-in benchmark and evaluation tools to verify correctness and measure performance or regressions:
+
+```sh
+# Run the 3,474-check evaluation harness (all 3,072 combinations + Dart syntax + adversarial edge cases)
+dart run tool/eval.dart
+
+# Run pure-Dart microbenchmarks
+dart run tool/bench.dart --runs 5
+
+# Include live end-to-end Flutter scaffolding benchmarks and save JSON
+dart run tool/bench.dart --runs 5 --e2e --json > baseline.json
+
+# Compare two benchmark snapshots for speedups or regressions
+dart run tool/bench.dart --compare baseline.json current.json
+```
+
+---
+
 ## 📸 Example Usage
 
 ![Example Usage](assets/usage_example.png)
