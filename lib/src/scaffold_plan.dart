@@ -124,67 +124,67 @@ const List<String> standardProjectDirectories = [
 /// deduplicated by [PackageSpec.name] while preserving insertion order.
 List<PackageSpec> selectedPackageSpecs(Config config) {
   final specs = <PackageSpec>[];
+  final seen = <String>{};
+  void add(PackageSpec spec) {
+    if (seen.add(spec.name)) specs.add(spec);
+  }
 
   switch (config.stateManagement) {
     case StateManagementOption.none:
       break;
     case StateManagementOption.provider:
-      specs.add(PackageVersions.provider);
+      add(PackageVersions.provider);
     case StateManagementOption.riverpod:
-      specs.add(PackageVersions.flutterRiverpod);
+      add(PackageVersions.flutterRiverpod);
     case StateManagementOption.riverpodGen:
-      specs.add(PackageVersions.flutterRiverpod);
-      specs.add(PackageVersions.riverpodAnnotation);
-      specs.add(PackageVersions.riverpodGenerator);
-      specs.add(PackageVersions.buildRunner);
+      add(PackageVersions.flutterRiverpod);
+      add(PackageVersions.riverpodAnnotation);
+      add(PackageVersions.riverpodGenerator);
+      add(PackageVersions.buildRunner);
     case StateManagementOption.bloc:
-      specs.add(PackageVersions.flutterBloc);
+      add(PackageVersions.flutterBloc);
     case StateManagementOption.signals:
-      specs.add(PackageVersions.signalsFlutter);
+      add(PackageVersions.signalsFlutter);
   }
 
   switch (config.routing) {
     case RoutingOption.none:
       break;
     case RoutingOption.goRouter:
-      specs.add(PackageVersions.goRouter);
+      add(PackageVersions.goRouter);
     case RoutingOption.goRouterTyped:
-      specs.add(PackageVersions.goRouter);
-      specs.add(PackageVersions.goRouterBuilder);
-      specs.add(PackageVersions.buildRunner);
+      add(PackageVersions.goRouter);
+      add(PackageVersions.goRouterBuilder);
+      add(PackageVersions.buildRunner);
     case RoutingOption.autoRoute:
-      specs.add(PackageVersions.autoRoute);
-      specs.add(PackageVersions.autoRouteGenerator);
-      specs.add(PackageVersions.buildRunner);
+      add(PackageVersions.autoRoute);
+      add(PackageVersions.autoRouteGenerator);
+      add(PackageVersions.buildRunner);
   }
 
   if (config.useFlexColorScheme) {
-    specs.add(PackageVersions.flexColorScheme);
+    add(PackageVersions.flexColorScheme);
   }
   if (config.useGoogleFonts) {
-    specs.add(PackageVersions.googleFonts);
+    add(PackageVersions.googleFonts);
   }
   if (config.createLocalStorageService) {
-    specs.add(PackageVersions.sharedPreferences);
+    add(PackageVersions.sharedPreferences);
   }
   if (config.createSecureStorageService) {
-    specs.add(PackageVersions.flutterSecureStorage);
+    add(PackageVersions.flutterSecureStorage);
   }
   if (config.useDrift) {
-    specs.add(PackageVersions.drift);
-    specs.add(PackageVersions.driftFlutter);
-    specs.add(PackageVersions.driftDev);
-    specs.add(PackageVersions.buildRunner);
+    add(PackageVersions.drift);
+    add(PackageVersions.driftFlutter);
+    add(PackageVersions.driftDev);
+    add(PackageVersions.buildRunner);
   }
   if (config.initializeDotEnv) {
-    specs.add(PackageVersions.flutterDotEnv);
+    add(PackageVersions.flutterDotEnv);
   }
 
-  final seen = <String>{};
-  return [
-    for (final spec in specs)
-      if (seen.add(spec.name)) spec,
-  ];
+  return specs;
 }
 
 /// Returns all bare package names (runtime and dev) selected by [config].
@@ -316,9 +316,17 @@ ScaffoldPlan buildScaffoldPlan(Config config) {
     filesToModify.addAll(['pubspec.yaml', '.gitignore']);
   }
 
+  final populatedDirs = <String>{};
+  for (final path in filesToWrite.keys) {
+    var slash = path.indexOf('/');
+    while (slash != -1) {
+      populatedDirs.add(path.substring(0, slash));
+      slash = path.indexOf('/', slash + 1);
+    }
+  }
   final emptyDirectoriesForGitkeep = <String>[
     for (final dir in standardProjectDirectories)
-      if (!filesToWrite.keys.any((path) => path.startsWith('$dir/'))) dir,
+      if (!populatedDirs.contains(dir)) dir,
   ];
 
   final runsBuildRunner =

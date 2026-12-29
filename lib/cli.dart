@@ -116,29 +116,86 @@ const _allowedPlatforms = {
   'windows',
 };
 
+const _allowedPlatformsList = 'android, ios, web, linux, macos, windows';
+
 /// Maximum allowed length for a Flutter project name.
 const _maxNameLength = 64;
+
+bool _isLowerAscii(int c) => c >= 0x61 && c <= 0x7A;
+bool _isUpperAscii(int c) => c >= 0x41 && c <= 0x5A;
+bool _isDigitAscii(int c) => c >= 0x30 && c <= 0x39;
+
+bool _isWhitespace(int c) {
+  if (c <= 0x20) {
+    return c == 0x20 || (c >= 0x09 && c <= 0x0D);
+  }
+  if (c < 0x85) return false;
+  return c == 0x85 ||
+      c == 0xA0 ||
+      c == 0x1680 ||
+      (c >= 0x2000 && c <= 0x200A) ||
+      c == 0x2028 ||
+      c == 0x2029 ||
+      c == 0x202F ||
+      c == 0x205F ||
+      c == 0x3000 ||
+      c == 0xFEFF;
+}
+
+int _skipWhitespace(String s, int start, int end) {
+  var i = start;
+  while (i < end && _isWhitespace(s.codeUnitAt(i))) {
+    i++;
+  }
+  return i;
+}
+
+int _skipWhitespaceBack(String s, int start, int end) {
+  var i = end;
+  while (i > start && _isWhitespace(s.codeUnitAt(i - 1))) {
+    i--;
+  }
+  return i;
+}
 
 /// Validates a project name string.
 ///
 /// Returns `null` if the name is valid, otherwise returns a human-readable
 /// error message describing why the name is invalid.
 String? validateProjectName(String name) {
-  if (name.isEmpty) return 'Project name cannot be empty.';
-  if (name.length > _maxNameLength) {
+  final len = name.length;
+  if (len == 0) return 'Project name cannot be empty.';
+  if (len > _maxNameLength) {
     return 'Project name must be at most $_maxNameLength characters.';
   }
-  if (name.contains(' ')) return 'Project name cannot contain spaces.';
-  if (name.contains('-')) {
+
+  var hasDash = false;
+  var hasUpper = false;
+  var hasInvalid = false;
+
+  for (var i = 0; i < len; i++) {
+    final c = name.codeUnitAt(i);
+    if (c == 0x20) return 'Project name cannot contain spaces.';
+    if (c == 0x2D) {
+      hasDash = true;
+    } else if (_isUpperAscii(c)) {
+      hasUpper = true;
+    } else if (!_isLowerAscii(c) && !_isDigitAscii(c) && c != 0x5F) {
+      hasInvalid = true;
+    }
+  }
+
+  if (hasDash) {
     return 'Project name cannot contain dashes — use underscores instead.';
   }
-  if (RegExp(r'[A-Z]').hasMatch(name)) {
+  if (hasUpper) {
     return 'Project name must be lowercase (Flutter requires snake_case).';
   }
-  if (RegExp(r'^\d').hasMatch(name)) {
+  final first = name.codeUnitAt(0);
+  if (_isDigitAscii(first)) {
     return 'Project name cannot start with a digit.';
   }
-  if (!RegExp(r'^[a-z][a-z0-9_]*$').hasMatch(name)) {
+  if (hasInvalid || !_isLowerAscii(first)) {
     return 'Project name may only contain lowercase letters, digits, and underscores.';
   }
   if (_dartKeywords.contains(name)) {
@@ -159,31 +216,51 @@ String? validateProjectName(String name) {
 /// Returns a record containing either the deduplicated normalized `platforms`
 /// list or a human-readable `error` message.
 ({List<String>? platforms, String? error}) validatePlatforms(String raw) {
-  final trimmed = raw.trim();
-  if (trimmed.isEmpty) {
+  final rawStart = _skipWhitespace(raw, 0, raw.length);
+  final rawEnd = _skipWhitespaceBack(raw, rawStart, raw.length);
+  if (rawStart == rawEnd) {
     return (platforms: null, error: 'Platforms cannot be empty.');
   }
 
   final seen = <String>{};
-  for (final part in trimmed.split(',')) {
-    final platform = part.trim().toLowerCase();
-    if (platform.isEmpty) {
+  var pos = rawStart;
+  while (true) {
+    final comma = raw.indexOf(',', pos);
+    final segEnd = (comma == -1 || comma > rawEnd) ? rawEnd : comma;
+    final start = _skipWhitespace(raw, pos, segEnd);
+    final end = _skipWhitespaceBack(raw, start, segEnd);
+    if (start == end) {
       return (
         platforms: null,
         error:
             'Platforms list "$raw" contains an empty entry. '
-            'Allowed values: ${_allowedPlatforms.join(', ')}.',
+            'Allowed values: $_allowedPlatformsList.',
       );
     }
+
+    var hasUpper = false;
+    for (var i = start; i < end; i++) {
+      final c = raw.codeUnitAt(i);
+      if (_isUpperAscii(c) || c > 0x7F) {
+        hasUpper = true;
+        break;
+      }
+    }
+    final slice = raw.substring(start, end);
+    final platform = hasUpper ? slice.toLowerCase() : slice;
+
     if (!_allowedPlatforms.contains(platform)) {
       return (
         platforms: null,
         error:
             'Unknown platform "$platform". '
-            'Allowed values: ${_allowedPlatforms.join(', ')}.',
+            'Allowed values: $_allowedPlatformsList.',
       );
     }
     seen.add(platform);
+
+    if (comma == -1 || comma >= rawEnd) break;
+    pos = comma + 1;
   }
 
   return (platforms: seen.toList(growable: false), error: null);
@@ -212,14 +289,34 @@ String? validateProjectNameForDependencies(
 ///
 /// Returns `null` if valid, otherwise returns a human-readable error message.
 String? validateOrg(String org) {
-  if (org.isEmpty) return 'Organization cannot be empty.';
-  if (org.contains(RegExp(r'\s'))) {
-    return 'Organization cannot contain spaces.';
+  final len = org.length;
+  if (len == 0) return 'Organization cannot be empty.';
+
+  var hasDot = false;
+  var validPattern = true;
+  var atSegmentStart = true;
+
+  for (var i = 0; i < len; i++) {
+    final c = org.codeUnitAt(i);
+    if (_isWhitespace(c)) {
+      return 'Organization cannot contain spaces.';
+    }
+    if (c == 0x2E) {
+      hasDot = true;
+      if (atSegmentStart) validPattern = false;
+      atSegmentStart = true;
+    } else if (atSegmentStart) {
+      if (!_isLowerAscii(c)) validPattern = false;
+      atSegmentStart = false;
+    } else if (!_isLowerAscii(c) && !_isDigitAscii(c) && c != 0x5F) {
+      validPattern = false;
+    }
   }
-  if (!org.contains('.')) {
+
+  if (!hasDot) {
     return 'Organization must use reverse-domain format with at least two segments (e.g., com.example).';
   }
-  if (!RegExp(r'^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$').hasMatch(org)) {
+  if (!validPattern || atSegmentStart) {
     return 'Organization must use reverse-domain format with lowercase letters, digits, and underscores, each segment starting with a letter (e.g., com.example).';
   }
   return null;

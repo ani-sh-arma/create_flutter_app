@@ -1066,8 +1066,7 @@ Future<_SuiteResult> _evalRollbackIntegrity() async {
     final stages = <(String, String)>[
       ('create_partial', 'create'),
       ('create_nodir', 'create'),
-      ('pub_add_runtime', 'pub_runtime'),
-      ('pub_add_dev', 'pub_dev'),
+      ('pub_add', 'pub_add'),
       ('build_runner', 'build_runner'),
       ('format', 'format'),
     ];
@@ -1086,12 +1085,8 @@ Future<_SuiteResult> _evalRollbackIntegrity() async {
           return ProcessResult(1, 0, 'created', '');
         }
         if (exe == 'flutter' && args.first == 'pub' && args[1] == 'add') {
-          final isDev = args.length >= 3 && args[2] == '--dev';
-          if (failStage == 'pub_runtime' && !isDev) {
-            return ProcessResult(1, 1, 'runtime pub failure', '');
-          }
-          if (failStage == 'pub_dev' && isDev) {
-            return ProcessResult(1, 1, '', 'dev pub failure');
+          if (failStage == 'pub_add') {
+            return ProcessResult(1, 1, 'combined pub failure', '');
           }
         }
         if (exe == 'dart' &&
