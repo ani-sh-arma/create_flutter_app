@@ -50,8 +50,33 @@ String formatProcessError(ProcessResult result) {
 
 /// Production [ProcessRunner] backed by `dart:io`.
 class SystemProcessRunner implements ProcessRunner {
+  static final Set<Process> _activeProcesses = <Process>{};
+
   /// Creates a [SystemProcessRunner].
   const SystemProcessRunner();
+
+  /// Kills any active child processes started by [SystemProcessRunner].
+  ///
+  /// On Windows, also attempts `taskkill /pid <pid> /T /F` best-effort to
+  /// terminate child process trees spawned via `cmd.exe`.
+  static Future<void> cancelActive() async {
+    final active = List<Process>.of(_activeProcesses);
+    _activeProcesses.clear();
+    for (final process in active) {
+      await _terminateProcess(process);
+    }
+  }
+
+  static Future<void> _terminateProcess(Process process) async {
+    if (Platform.isWindows) {
+      try {
+        await Process.run('taskkill', ['/pid', '${process.pid}', '/T', '/F']);
+      } on ProcessException {
+        // Fall back to Process.kill when taskkill is unavailable.
+      }
+    }
+    process.kill();
+  }
 
   @override
   Future<ProcessResult> run(
@@ -65,34 +90,40 @@ class SystemProcessRunner implements ProcessRunner {
       isWindows: Platform.isWindows,
     );
 
+    Process? process;
     try {
-      if (timeout == null) {
-        return await Process.run(
-          executable,
-          effectiveArgs,
-          workingDirectory: workingDirectory,
-          runInShell: Platform.isWindows,
-        );
-      }
-
-      final process = await Process.start(
+      process = await Process.start(
         executable,
         effectiveArgs,
         workingDirectory: workingDirectory,
         runInShell: Platform.isWindows,
       );
+      _activeProcesses.add(process);
 
-      final stdoutFuture = process.stdout.transform(utf8.decoder).join();
-      final stderrFuture = process.stderr.transform(utf8.decoder).join();
+      const decoder = Utf8Decoder(allowMalformed: true);
+      final stdoutFuture = process.stdout
+          .transform(decoder)
+          .join()
+          .catchError((Object _) => '');
+      final stderrFuture = process.stderr
+          .transform(decoder)
+          .join()
+          .catchError((Object _) => '');
 
       late final int exitCode;
       try {
-        exitCode = await process.exitCode.timeout(timeout);
+        final exitCodeFuture = process.exitCode;
+        exitCode =
+            timeout == null
+                ? await exitCodeFuture
+                : await exitCodeFuture.timeout(timeout);
       } on TimeoutException {
-        process.kill();
+        await _terminateProcess(process);
+        unawaited(stdoutFuture);
+        unawaited(stderrFuture);
         throw ScaffoldException(
           'Command "$executable ${arguments.join(' ')}" timed out after '
-          '${timeout.inSeconds}s.',
+          '${timeout?.inSeconds ?? 0}s.',
         );
       }
 
@@ -104,6 +135,10 @@ class SystemProcessRunner implements ProcessRunner {
         'Failed to run "$executable". Ensure it is installed and available on PATH.',
         details: e.message,
       );
+    } finally {
+      if (process != null) {
+        _activeProcesses.remove(process);
+      }
     }
   }
 }

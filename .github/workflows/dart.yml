@@ -25,6 +25,11 @@ jobs:
         run: dart format --output=none --set-exit-if-changed .
       - name: Analyze project source
         run: dart analyze --fatal-infos
+      - name: Validate dartdoc links
+        if: matrix.sdk == 'stable'
+        run: |
+          dart doc --validate-links --output /tmp/cfa_doc_check
+          rm -rf /tmp/cfa_doc_check
       - name: Run tests
         run: dart test
       - name: Publish dry run

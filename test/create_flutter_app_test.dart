@@ -1,11 +1,6 @@
 import 'dart:io';
 
-import 'package:create_flutter_app/cli.dart';
-import 'package:create_flutter_app/config.dart';
-import 'package:create_flutter_app/logger.dart';
-import 'package:create_flutter_app/src/exceptions.dart';
-import 'package:create_flutter_app/src/prompt_io.dart';
-import 'package:create_flutter_app/version.dart';
+import 'package:create_flutter_app/create_flutter_app.dart';
 import 'package:test/test.dart';
 
 StdPromptIO _makePromptIO(
@@ -91,6 +86,36 @@ void main() {
       final maxName = 'a' * 64;
       expect(validateProjectName(maxName), isNull);
     });
+
+    test('rejects Windows reserved device names', () {
+      for (final name in [
+        'con',
+        'prn',
+        'aux',
+        'nul',
+        'com1',
+        'com9',
+        'lpt1',
+        'lpt9',
+      ]) {
+        expect(validateProjectName(name), contains('Windows'));
+      }
+    });
+  });
+
+  group('validatePlatforms', () {
+    test('normalizes, trims, and deduplicates valid platforms', () {
+      final result = validatePlatforms('Android, web , IOS, android');
+      expect(result.error, isNull);
+      expect(result.platforms, equals(['android', 'web', 'ios']));
+    });
+
+    test('rejects empty, empty-segment, and unknown platforms', () {
+      expect(validatePlatforms('').error, isNotNull);
+      expect(validatePlatforms('   ').error, isNotNull);
+      expect(validatePlatforms('android,,ios').error, isNotNull);
+      expect(validatePlatforms('android,fuchsia').error, contains('fuchsia'));
+    });
   });
 
   group('validateProjectNameForDependencies', () {
@@ -146,8 +171,42 @@ void main() {
       expect(config.dryRun, isFalse);
       expect(config.outputDirectory, isNull);
       expect(config.org, isNull);
+      expect(config.platforms, isNull);
+      expect(config.description, isNull);
       expect(config.verbose, isFalse);
+      expect(config.quiet, isFalse);
+      expect(config.noColor, isFalse);
       expect(config.projectPath, equals('my_app'));
+    });
+
+    test('compares platforms element-wise in == and hashCode', () {
+      const a = Config(
+        projectName: 'app',
+        stateManagement: StateManagementOption.none,
+        routing: RoutingOption.none,
+        useFlexColorScheme: false,
+        createLocalStorageService: false,
+        initializeSizeUtils: false,
+        initializeDotEnv: false,
+        platforms: ['android', 'ios'],
+        description: 'Demo',
+        quiet: true,
+        noColor: true,
+      );
+      final b = a.copyWith(platforms: ['android', 'ios']);
+      expect(b, equals(a));
+      expect(b.hashCode, equals(a.hashCode));
+
+      final different = a.copyWith(platforms: ['android', 'web']);
+      expect(different, isNot(equals(a)));
+
+      final cleared = a.copyWith(platforms: null, description: null);
+      expect(cleared.platforms, isNull);
+      expect(cleared.description, isNull);
+      expect(a.toString(), contains('Platforms: android, ios'));
+      expect(a.toString(), contains('Description: Demo'));
+      expect(a.toString(), contains('Quiet: Yes'));
+      expect(a.toString(), contains('No Color: Yes'));
     });
 
     test('projectPath joins outputDirectory cleanly', () {
@@ -324,6 +383,52 @@ void main() {
       expect(out.toString(), contains('\x1B[34m'));
       expect(err.toString(), isNot(contains('\x1B[')));
     });
+
+    test(
+      'quiet suppresses info/success/plain/debug but keeps warnings/errors',
+      () {
+        final out = StringBuffer();
+        final err = StringBuffer();
+        final logger = Logger(
+          out: out,
+          err: err,
+          verbose: true,
+          quiet: true,
+          noColor: true,
+        );
+
+        logger.info('hidden');
+        logger.success('hidden');
+        logger.plain('hidden');
+        logger.debug('hidden');
+        logger.warning('shown warning');
+        logger.error('shown error');
+
+        expect(out.toString(), isEmpty);
+        expect(err.toString(), equals('[!] shown warning\n[✗] shown error\n'));
+      },
+    );
+
+    test(
+      'noColor disables ANSI escapes even when stream overrides are true',
+      () {
+        final out = StringBuffer();
+        final err = StringBuffer();
+        final logger = Logger(
+          out: out,
+          err: err,
+          noColor: true,
+          useColorOut: true,
+          useColorErr: true,
+        );
+
+        logger.info('plain');
+        logger.error('plain');
+
+        expect(out.toString(), isNot(contains('\x1B[')));
+        expect(err.toString(), isNot(contains('\x1B[')));
+      },
+    );
   });
 
   // ---------------------------------------------------------------------------
@@ -371,6 +476,36 @@ void main() {
         equals(StateManagementOption.riverpod),
       );
       expect(err.toString(), contains('Invalid choice'));
+
+      final aliasIo = _makePromptIO(['go-router', 'AUTO_ROUTE']);
+      expect(
+        aliasIo.askChoice(
+          'Routing:',
+          RoutingOption.values,
+          label: (o) => o.name,
+          aliases:
+              (o) => switch (o) {
+                RoutingOption.none => const [],
+                RoutingOption.goRouter => const ['go-router', 'go_router'],
+                RoutingOption.autoRoute => const ['auto-route', 'auto_route'],
+              },
+        ),
+        equals(RoutingOption.goRouter),
+      );
+      expect(
+        aliasIo.askChoice(
+          'Routing:',
+          RoutingOption.values,
+          label: (o) => o.name,
+          aliases:
+              (o) => switch (o) {
+                RoutingOption.none => const [],
+                RoutingOption.goRouter => const ['go-router', 'go_router'],
+                RoutingOption.autoRoute => const ['auto-route', 'auto_route'],
+              },
+        ),
+        equals(RoutingOption.autoRoute),
+      );
 
       expect(
         () => io.askChoice<String>('Empty:', [], label: (o) => o),
@@ -451,14 +586,30 @@ void main() {
       expect(result['state-management'], equals('riverpod'));
     });
 
-    test('parses --routing option including kebab-case aliases', () {
+    test('parses --routing option case-insensitively including aliases', () {
       final parser = buildArgParser();
       expect(parser.parse(['--routing', 'goRouter'])['routing'], 'goRouter');
       expect(parser.parse(['--routing', 'go-router'])['routing'], 'go-router');
       expect(
-        parser.parse(['--routing', 'auto-route'])['routing'],
-        'auto-route',
+        parser.parse(['--routing', 'AUTO-ROUTE'])['routing'],
+        'AUTO-ROUTE',
       );
+    });
+
+    test('parses --platforms, --description, --quiet, and --no-color', () {
+      final parser = buildArgParser();
+      final result = parser.parse([
+        '-p',
+        'android,ios',
+        '-d',
+        'Sample app',
+        '-q',
+        '--no-color',
+      ]);
+      expect(result['platforms'], equals('android,ios'));
+      expect(result['description'], equals('Sample app'));
+      expect(result['quiet'], isTrue);
+      expect(result['no-color'], isTrue);
     });
 
     test('rejects unknown --state-management value', () {
@@ -605,6 +756,97 @@ void main() {
       expect(config.initializeDotEnv, isFalse);
     });
 
+    test(
+      'trims --output, validates --platforms/--description, and parses case-insensitive --routing',
+      () async {
+        final args = buildArgParser().parse([
+          'demo_app',
+          '-y',
+          '-o',
+          '  /tmp/my_out  ',
+          '-p',
+          'Web, Android, web',
+          '-d',
+          '  My app description  ',
+          '--routing',
+          'GO-ROUTER',
+          '--quiet',
+          '--no-color',
+        ]);
+        final config = await promptUserPreferences(
+          args,
+          io: _makePromptIO([], isInteractive: false),
+          logger: Logger(out: StringBuffer(), err: StringBuffer()),
+        );
+
+        expect(config.outputDirectory, equals('/tmp/my_out'));
+        expect(config.platforms, equals(['web', 'android']));
+        expect(config.description, equals('My app description'));
+        expect(config.routing, equals(RoutingOption.goRouter));
+        expect(config.quiet, isTrue);
+        expect(config.noColor, isTrue);
+      },
+    );
+
+    test(
+      'rejects invalid --routing and invalid --platforms with CliUsageException',
+      () async {
+        final parser = buildArgParser();
+        final io = _makePromptIO([], isInteractive: false);
+
+        await expectLater(
+          () => promptUserPreferences(
+            parser.parse(['demo_app', '-y', '--routing', 'unknown']),
+            io: io,
+          ),
+          throwsA(isA<CliUsageException>()),
+        );
+
+        await expectLater(
+          () => promptUserPreferences(
+            parser.parse(['demo_app', '-y', '--platforms', 'fuchsia']),
+            io: io,
+          ),
+          throwsA(isA<CliUsageException>()),
+        );
+      },
+    );
+
+    test(
+      'recovers interactively when prompted project name collides with dependency',
+      () async {
+        final err = StringBuffer();
+        final args = buildArgParser().parse([]);
+        final io = _makePromptIO([
+          'provider',
+          'provider',
+          'go-router',
+          'n',
+          'n',
+          'n',
+          'n',
+          'provider',
+          'safe_app',
+        ], isInteractive: true);
+
+        final config = await promptUserPreferences(
+          args,
+          io: io,
+          logger: Logger(
+            out: StringBuffer(),
+            err: err,
+            useColorOut: false,
+            useColorErr: false,
+          ),
+        );
+
+        expect(config.projectName, equals('safe_app'));
+        expect(config.stateManagement, equals(StateManagementOption.provider));
+        expect(config.routing, equals(RoutingOption.goRouter));
+        expect(err.toString(), contains('conflicts with selected dependency'));
+      },
+    );
+
     test('propagates UserCancelledException on EOF', () async {
       final args = buildArgParser().parse([]);
       final io = _makePromptIO([null], isInteractive: true);
@@ -650,10 +892,30 @@ void main() {
         '--help',
       ]);
       expect(result.exitCode, equals(0));
+      final stdoutText = result.stdout.toString();
       expect(
-        result.stdout.toString(),
+        stdoutText,
         contains('Usage: create_flutter_app [project_name] [options]'),
       );
+      expect(stdoutText, contains('Examples:'));
+      expect(stdoutText, contains('NO_COLOR'));
+      expect(stdoutText, contains('Exit codes:'));
+      expect(stdoutText, contains('64'));
+      expect(stdoutText, contains('130'));
+    });
+
+    test('--no-color disables ANSI escape codes on stderr', () async {
+      final result = await Process.run(Platform.resolvedExecutable, [
+        'run',
+        'bin/create_flutter_app.dart',
+        'my_app',
+        '-y',
+        '--no-color',
+        '--org',
+        'bad',
+      ]);
+      expect(result.exitCode, equals(64));
+      expect(result.stderr.toString(), isNot(contains('\x1B[')));
     });
 
     test('invalid --org exits 64 without stack trace', () async {

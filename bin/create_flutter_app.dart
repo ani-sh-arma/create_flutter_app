@@ -1,11 +1,7 @@
 import 'dart:io';
 
 import 'package:args/args.dart';
-import 'package:create_flutter_app/cli.dart';
-import 'package:create_flutter_app/logger.dart';
-import 'package:create_flutter_app/scaffolder.dart';
-import 'package:create_flutter_app/src/exceptions.dart';
-import 'package:create_flutter_app/version.dart';
+import 'package:create_flutter_app/create_flutter_app.dart';
 
 Future<void> main(List<String> arguments) async {
   final parser = buildArgParser();
@@ -23,7 +19,28 @@ Future<void> main(List<String> arguments) async {
   if (args['help'] as bool) {
     stdout.writeln('create_flutter_app — scaffold a new Flutter project\n');
     stdout.writeln('Usage: create_flutter_app [project_name] [options]\n');
+    stdout.writeln(
+      'Arguments:\n'
+      '  [project_name]    Optional snake_case Flutter project name '
+      '(alternative to --name).\n',
+    );
+    stdout.writeln('Options:');
     stdout.writeln(parser.usage);
+    stdout.writeln(
+      '\nExamples:\n'
+      '  create_flutter_app\n'
+      '  create_flutter_app my_app -y\n'
+      '  create_flutter_app my_app --state-management riverpod --routing go-router --flex-color-scheme\n'
+      '  create_flutter_app my_app -y --platforms android,ios,web --description "My Flutter app"\n'
+      '  create_flutter_app my_app -y --dry-run\n'
+      '\nEnvironment:\n'
+      '  NO_COLOR          Set to any non-empty value to disable ANSI color output.\n'
+      '\nExit codes:\n'
+      '  0                 Success\n'
+      '  1                 Scaffolding or unexpected error\n'
+      '  64                Invalid CLI usage or arguments (EX_USAGE)\n'
+      '  130               Cancelled by user (SIGINT / EOF)',
+    );
     exit(0);
   }
 
@@ -32,7 +49,14 @@ Future<void> main(List<String> arguments) async {
     exit(0);
   }
 
-  defaultLogger = Logger(verbose: args['verbose'] as bool);
+  final noColor = args['no-color'] as bool;
+  defaultLogger = Logger(
+    verbose: args['verbose'] as bool,
+    quiet: args['quiet'] as bool,
+    noColor: noColor,
+    useColorOut: noColor ? false : null,
+    useColorErr: noColor ? false : null,
+  );
 
   try {
     final config = await promptUserPreferences(args, logger: defaultLogger);
@@ -49,5 +73,9 @@ Future<void> main(List<String> arguments) async {
       defaultLogger.error(e.details!);
     }
     exit(e.exitCode);
+  } on Object catch (e, st) {
+    defaultLogger.error('Unexpected error: $e');
+    defaultLogger.debug('$st');
+    exit(1);
   }
 }

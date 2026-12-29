@@ -90,8 +90,21 @@ class Config {
   /// `flutter create --org`.
   final String? org;
 
+  /// Optional list of target platforms passed to `flutter create --platforms`.
+  final List<String>? platforms;
+
+  /// Optional project description passed to `flutter create --description`.
+  final String? description;
+
   /// When true, enables debug logging and full command output.
   final bool verbose;
+
+  /// When true, suppresses informational output while preserving warnings and
+  /// errors.
+  final bool quiet;
+
+  /// When true, disables ANSI color escape codes in CLI output.
+  final bool noColor;
 
   /// Creates a new [Config] instance with the specified project preferences.
   const Config({
@@ -105,7 +118,11 @@ class Config {
     this.dryRun = false,
     this.outputDirectory,
     this.org,
+    this.platforms,
+    this.description,
     this.verbose = false,
+    this.quiet = false,
+    this.noColor = false,
   });
 
   /// The path to the generated project directory.
@@ -131,7 +148,8 @@ class Config {
 
   /// Returns a copy of this [Config] with the specified fields replaced.
   ///
-  /// Pass `null` explicitly for [outputDirectory] or [org] to clear them.
+  /// Pass `null` explicitly for [outputDirectory], [org], [platforms], or
+  /// [description] to clear them.
   Config copyWith({
     String? projectName,
     StateManagementOption? stateManagement,
@@ -143,7 +161,11 @@ class Config {
     bool? dryRun,
     Object? outputDirectory = _unset,
     Object? org = _unset,
+    Object? platforms = _unset,
+    Object? description = _unset,
     bool? verbose,
+    bool? quiet,
+    bool? noColor,
   }) {
     return Config(
       projectName: projectName ?? this.projectName,
@@ -160,8 +182,27 @@ class Config {
               ? this.outputDirectory
               : outputDirectory as String?,
       org: identical(org, _unset) ? this.org : org as String?,
+      platforms:
+          identical(platforms, _unset)
+              ? this.platforms
+              : platforms as List<String>?,
+      description:
+          identical(description, _unset)
+              ? this.description
+              : description as String?,
       verbose: verbose ?? this.verbose,
+      quiet: quiet ?? this.quiet,
+      noColor: noColor ?? this.noColor,
     );
+  }
+
+  static bool _listEquals(List<String>? a, List<String>? b) {
+    if (identical(a, b)) return true;
+    if (a == null || b == null || a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
   }
 
   @override
@@ -178,7 +219,11 @@ class Config {
         other.dryRun == dryRun &&
         other.outputDirectory == outputDirectory &&
         other.org == org &&
-        other.verbose == verbose;
+        _listEquals(other.platforms, platforms) &&
+        other.description == description &&
+        other.verbose == verbose &&
+        other.quiet == quiet &&
+        other.noColor == noColor;
   }
 
   @override
@@ -193,7 +238,11 @@ class Config {
     dryRun,
     outputDirectory,
     org,
+    platforms == null ? null : Object.hashAll(platforms!),
+    description,
     verbose,
+    quiet,
+    noColor,
   );
 
   @override
@@ -203,6 +252,10 @@ class Config {
       if (outputDirectory != null && outputDirectory!.isNotEmpty)
         'Output Directory: $outputDirectory',
       if (org != null && org!.isNotEmpty) 'Organization: $org',
+      if (platforms != null && platforms!.isNotEmpty)
+        'Platforms: ${platforms!.join(', ')}',
+      if (description != null && description!.isNotEmpty)
+        'Description: $description',
       'State Management: ${stateManagement.name}',
       'Routing: ${routing.name}',
       'Use FlexColorScheme: ${useFlexColorScheme ? "Yes" : "No"}',
@@ -211,6 +264,8 @@ class Config {
       'Initialize DotEnv: ${initializeDotEnv ? "Yes" : "No"}',
       'Dry Run: ${dryRun ? "Yes" : "No"}',
       'Verbose: ${verbose ? "Yes" : "No"}',
+      'Quiet: ${quiet ? "Yes" : "No"}',
+      'No Color: ${noColor ? "Yes" : "No"}',
     ];
     return lines.join('\n');
   }

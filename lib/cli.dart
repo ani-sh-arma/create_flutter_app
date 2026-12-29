@@ -80,19 +80,44 @@ const _dartKeywords = {
 /// `main` is retained to preserve existing test compatibility.
 const _reservedPackageNames = {'flutter', 'dart', 'main'};
 
+/// Reserved Windows device names that cannot be used as file or folder names.
+const _windowsReservedNames = {
+  'con',
+  'prn',
+  'aux',
+  'nul',
+  'com1',
+  'com2',
+  'com3',
+  'com4',
+  'com5',
+  'com6',
+  'com7',
+  'com8',
+  'com9',
+  'lpt1',
+  'lpt2',
+  'lpt3',
+  'lpt4',
+  'lpt5',
+  'lpt6',
+  'lpt7',
+  'lpt8',
+  'lpt9',
+};
+
+/// Supported Flutter target platforms accepted by `--platforms`.
+const _allowedPlatforms = {
+  'android',
+  'ios',
+  'web',
+  'linux',
+  'macos',
+  'windows',
+};
+
 /// Maximum allowed length for a Flutter project name.
 const _maxNameLength = 64;
-
-/// Allowed CLI values for `--routing` (canonical names plus aliases).
-const _allowedRoutingValues = [
-  'none',
-  'goRouter',
-  'autoRoute',
-  'go-router',
-  'auto-route',
-  'go_router',
-  'auto_route',
-];
 
 /// Validates a project name string.
 ///
@@ -122,7 +147,46 @@ String? validateProjectName(String name) {
   if (_reservedPackageNames.contains(name)) {
     return '"$name" is a reserved package name and cannot be used as a project name.';
   }
+  if (_windowsReservedNames.contains(name)) {
+    return '"$name" is a reserved Windows device name and cannot be used as a project name.';
+  }
   return null;
+}
+
+/// Validates and normalizes a comma-separated `--platforms` value.
+///
+/// Allowed platforms: `android`, `ios`, `web`, `linux`, `macos`, `windows`.
+/// Returns a record containing either the deduplicated normalized `platforms`
+/// list or a human-readable `error` message.
+({List<String>? platforms, String? error}) validatePlatforms(String raw) {
+  final trimmed = raw.trim();
+  if (trimmed.isEmpty) {
+    return (platforms: null, error: 'Platforms cannot be empty.');
+  }
+
+  final seen = <String>{};
+  for (final part in trimmed.split(',')) {
+    final platform = part.trim().toLowerCase();
+    if (platform.isEmpty) {
+      return (
+        platforms: null,
+        error:
+            'Platforms list "$raw" contains an empty entry. '
+            'Allowed values: ${_allowedPlatforms.join(', ')}.',
+      );
+    }
+    if (!_allowedPlatforms.contains(platform)) {
+      return (
+        platforms: null,
+        error:
+            'Unknown platform "$platform". '
+            'Allowed values: ${_allowedPlatforms.join(', ')}.',
+      );
+    }
+    seen.add(platform);
+  }
+
+  return (platforms: seen.toList(growable: false), error: null);
 }
 
 /// Validates that [name] does not collide with any package in [dependencies].
@@ -193,6 +257,13 @@ ArgParser buildArgParser() {
       negatable: false,
       help: 'Enable debug logging and full command output.',
     )
+    ..addFlag(
+      'quiet',
+      abbr: 'q',
+      negatable: false,
+      help: 'Suppress informational output (errors and warnings still shown).',
+    )
+    ..addFlag('no-color', negatable: false, help: 'Disable ANSI color output.')
     ..addOption(
       'name',
       abbr: 'n',
@@ -208,6 +279,17 @@ ArgParser buildArgParser() {
       help: 'Organization in reverse-domain notation (e.g. com.example).',
     )
     ..addOption(
+      'platforms',
+      abbr: 'p',
+      help:
+          'Comma-separated target platforms (android,ios,web,linux,macos,windows).',
+    )
+    ..addOption(
+      'description',
+      abbr: 'd',
+      help: 'Project description passed to flutter create --description.',
+    )
+    ..addOption(
       'state-management',
       abbr: 's',
       allowed: StateManagementOption.values.map((e) => e.name).toList(),
@@ -216,9 +298,9 @@ ArgParser buildArgParser() {
     ..addOption(
       'routing',
       abbr: 'r',
-      allowed: _allowedRoutingValues,
       help:
-          'Routing solution to use (none, goRouter/go-router, autoRoute/auto-route).',
+          'Routing solution to use, case-insensitive '
+          '(none, goRouter/go-router/go_router, autoRoute/auto-route/auto_route).',
     )
     ..addFlag(
       'flex-color-scheme',
@@ -275,8 +357,9 @@ Future<Config> promptUserPreferences(
   final cliName = nameFlag ?? (args.rest.length == 1 ? args.rest.first : null);
 
   // --- validate --output ---
-  final outputDirectory = args['output'] as String?;
-  if (outputDirectory != null && outputDirectory.trim().isEmpty) {
+  final rawOutput = args['output'] as String?;
+  final outputDirectory = rawOutput?.trim();
+  if (rawOutput != null && outputDirectory!.isEmpty) {
     throw const CliUsageException('Output directory cannot be empty.');
   }
 
@@ -289,6 +372,24 @@ Future<Config> promptUserPreferences(
     }
   }
 
+  // --- validate --platforms ---
+  List<String>? platforms;
+  final rawPlatforms = args['platforms'] as String?;
+  if (rawPlatforms != null) {
+    final result = validatePlatforms(rawPlatforms);
+    if (result.error != null) {
+      throw CliUsageException(result.error!);
+    }
+    platforms = result.platforms;
+  }
+
+  // --- validate --description ---
+  final rawDescription = args['description'] as String?;
+  final description = rawDescription?.trim();
+  if (rawDescription != null && description!.isEmpty) {
+    throw const CliUsageException('Project description cannot be empty.');
+  }
+
   // --- validate CLI-provided project name ---
   if (cliName != null) {
     final nameError = validateProjectName(cliName);
@@ -299,6 +400,8 @@ Future<Config> promptUserPreferences(
 
   final useDefaults = args['defaults'] as bool;
   final verbose = args['verbose'] as bool;
+  final quiet = args['quiet'] as bool;
+  final noColor = args['no-color'] as bool;
 
   // --- check whether interactive prompts are needed ---
   final missing = <String>[
@@ -319,7 +422,7 @@ Future<Config> promptUserPreferences(
   }
 
   // --- resolve project name ---
-  final name =
+  var name =
       cliName ??
       (useDefaults
           ? 'my_project'
@@ -361,6 +464,12 @@ Future<Config> promptUserPreferences(
       'Choose routing:',
       RoutingOption.values,
       label: (option) => option.name,
+      aliases:
+          (option) => switch (option) {
+            RoutingOption.none => const [],
+            RoutingOption.goRouter => const ['go-router', 'go_router'],
+            RoutingOption.autoRoute => const ['auto-route', 'auto_route'],
+          },
       defaultValue: RoutingOption.none,
     );
   }
@@ -406,7 +515,7 @@ Future<Config> promptUserPreferences(
             defaultValue: false,
           );
 
-  final config = Config(
+  var config = Config(
     projectName: name,
     stateManagement: state,
     routing: routing,
@@ -417,16 +526,30 @@ Future<Config> promptUserPreferences(
     dryRun: args['dry-run'] as bool,
     outputDirectory: outputDirectory,
     org: org,
+    platforms: platforms,
+    description: description,
     verbose: verbose,
+    quiet: quiet,
+    noColor: noColor,
   );
 
   // --- prevent self-collisions with selected dependencies ---
-  final depError = validateProjectNameForDependencies(
-    name,
-    selectedPackageNames(config),
-  );
+  final deps = selectedPackageNames(config);
+  final depError = validateProjectNameForDependencies(name, deps);
   if (depError != null) {
-    throw CliUsageException(depError);
+    if (cliName == null && !useDefaults && promptIO.isInteractive) {
+      log.warning(depError);
+      name = promptIO.askText(
+        'Project Name',
+        validate: (candidate) {
+          return validateProjectName(candidate) ??
+              validateProjectNameForDependencies(candidate, deps);
+        },
+      );
+      config = config.copyWith(projectName: name);
+    } else {
+      throw CliUsageException(depError);
+    }
   }
 
   log.debug('Resolved configuration:\n$config');

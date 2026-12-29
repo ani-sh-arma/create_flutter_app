@@ -19,7 +19,7 @@ class CounterProvider extends ChangeNotifier {
 
   /// Template for `lib/providers/counter_notifier.dart` when using Riverpod.
   ///
-  /// Uses [NotifierProvider] — the idiomatic Riverpod API that does not
+  /// Uses `NotifierProvider` — the idiomatic Riverpod API that does not
   /// require code generation.
   static const String counterNotifierContent = '''
 import 'package:flutter_riverpod/flutter_riverpod.dart';

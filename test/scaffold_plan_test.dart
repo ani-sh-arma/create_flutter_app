@@ -188,6 +188,19 @@ void main() {
                     'dart run build_runner build --delete-conflicting-outputs',
                   ),
                 );
+                expect(routerDart, contains('AppRouter createAppRouter()'));
+                expect(
+                  routerDart,
+                  contains('final appRouter = createAppRouter();'),
+                );
+            }
+            if (routing == RoutingOption.goRouter) {
+              final routerDart = plan.filesToWrite['lib/router/router.dart']!;
+              expect(routerDart, contains('GoRouter createAppRouter()'));
+              expect(
+                routerDart,
+                contains('final appRouter = createAppRouter();'),
+              );
             }
 
             // State management preserved even when combined with autoRoute.
@@ -287,6 +300,9 @@ void main() {
                 sizeDart,
                 contains('static double height(double designHeight)'),
               );
+              expect(sizeDart, contains('static bool isTablet = false;'));
+              expect(sizeDart, contains('static bool isDesktop = false;'));
+              expect(sizeDart, contains('static void resetForTesting()'));
             }
 
             // LocalStorageService.
@@ -297,6 +313,11 @@ void main() {
                 storageDart,
                 contains('static SharedPreferences? _prefs;'),
               );
+              expect(
+                storageDart,
+                contains('static void initWith(SharedPreferences prefs)'),
+              );
+              expect(storageDart, contains('static void resetForTesting()'));
               expect(
                 storageDart,
                 contains(

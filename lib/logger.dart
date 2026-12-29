@@ -13,6 +13,11 @@ class Logger {
   /// Whether [debug] messages are emitted.
   final bool verbose;
 
+  /// Whether [info], [success], [plain], and [debug] messages are suppressed.
+  ///
+  /// Warnings and errors are always written to [err].
+  final bool quiet;
+
   /// Whether ANSI color codes are emitted to [out].
   final bool useColorOut;
 
@@ -21,6 +26,7 @@ class Logger {
 
   /// Creates a [Logger].
   ///
+  /// When [noColor] is `true`, ANSI colors are disabled on both streams.
   /// When [useColorOut] or [useColorErr] is omitted, color is enabled only when
   /// the corresponding standard stream supports ANSI escapes and the `NO_COLOR`
   /// environment variable is absent or empty.
@@ -28,14 +34,22 @@ class Logger {
     StringSink? out,
     StringSink? err,
     this.verbose = false,
+    this.quiet = false,
+    bool noColor = false,
     bool? useColorOut,
     bool? useColorErr,
   }) : _out = out ?? stdout,
        _err = err ?? stderr,
        useColorOut =
-           useColorOut ?? (!_isNoColorSet() && stdout.supportsAnsiEscapes),
+           noColor
+               ? false
+               : (useColorOut ??
+                   (!_isNoColorSet() && stdout.supportsAnsiEscapes)),
        useColorErr =
-           useColorErr ?? (!_isNoColorSet() && stderr.supportsAnsiEscapes);
+           noColor
+               ? false
+               : (useColorErr ??
+                   (!_isNoColorSet() && stderr.supportsAnsiEscapes));
 
   static bool _isNoColorSet() =>
       Platform.environment['NO_COLOR']?.isNotEmpty == true;
@@ -47,11 +61,13 @@ class Logger {
 
   /// Logs an informational message to [out] in blue.
   void info(String message) {
+    if (quiet) return;
     _out.writeln(_colorize('[INFO] $message', '34', useColorOut));
   }
 
   /// Logs a success message to [out] in green.
   void success(String message) {
+    if (quiet) return;
     _out.writeln(_colorize('[✓] $message', '32', useColorOut));
   }
 
@@ -65,14 +81,16 @@ class Logger {
     _err.writeln(_colorize('[✗] $message', '1;31', useColorErr));
   }
 
-  /// Logs a debug message to [err] in magenta when [verbose] is `true`.
+  /// Logs a debug message to [err] in magenta when [verbose] is `true` and
+  /// [quiet] is `false`.
   void debug(String message) {
-    if (!verbose) return;
+    if (!verbose || quiet) return;
     _err.writeln(_colorize('[DEBUG] $message', '35', useColorErr));
   }
 
   /// Writes a plain line to [out] without any prefix or ANSI styling.
   void plain(String message) {
+    if (quiet) return;
     _out.writeln(message);
   }
 }
