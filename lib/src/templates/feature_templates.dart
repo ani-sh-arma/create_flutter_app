@@ -5,7 +5,7 @@ abstract final class FeatureTemplates {
   ///
   /// The baseline dimensions 393 × 852 are the logical pixel dimensions of an
   /// iPhone 14 Pro. Update these values to match your design specification so
-  /// that [width], [height], and scale factors scale consistently.
+  /// that `width`, `height`, and scale factors scale consistently.
   static const String sizeUtilsContent = '''
 import 'package:flutter/material.dart';
 
@@ -30,6 +30,8 @@ class SizeUtils {
   static double screenWidth = _designWidth;
   static double screenHeight = _designHeight;
   static bool isMobile = true;
+  static bool isTablet = false;
+  static bool isDesktop = false;
 
   /// Width scale factor relative to the design baseline.
   static double relativeScreenWidth = 1;
@@ -46,9 +48,23 @@ class SizeUtils {
     screenWidth = size.width;
     screenHeight = size.height;
     isMobile = size.width < 600;
+    isTablet = size.width >= 600 && size.width < 1024;
+    isDesktop = size.width >= 1024;
     relativeScreenWidth = screenWidth / _designWidth;
     relativeScreenHeight = screenHeight / _designHeight;
     _initialized = true;
+  }
+
+  /// Resets [SizeUtils] to its default uninitialized state for tests.
+  static void resetForTesting() {
+    _initialized = false;
+    screenWidth = _designWidth;
+    screenHeight = _designHeight;
+    isMobile = true;
+    isTablet = false;
+    isDesktop = false;
+    relativeScreenWidth = 1;
+    relativeScreenHeight = 1;
   }
 
   /// Scales [designWidth] proportionally to the current screen width.
@@ -88,6 +104,16 @@ class LocalStorageService {
   /// Initializes the underlying [SharedPreferences] instance.
   static Future<void> init() async {
     _prefs = await SharedPreferences.getInstance();
+  }
+
+  /// Injects a pre-configured [SharedPreferences] instance (useful for tests).
+  static void initWith(SharedPreferences prefs) {
+    _prefs = prefs;
+  }
+
+  /// Resets the stored [SharedPreferences] instance for tests.
+  static void resetForTesting() {
+    _prefs = null;
   }
 
   /// Returns whether [key] exists in storage.
@@ -184,22 +210,24 @@ import 'package:go_router/go_router.dart';
 import '../home_page.dart';
 import 'routes.dart';
 
-final GlobalKey<NavigatorState> _rootNavigatorKey =
-    GlobalKey<NavigatorState>(debugLabel: 'root');
+/// Creates a new [GoRouter] instance configured with the app routes.
+GoRouter createAppRouter() {
+  return GoRouter(
+    navigatorKey: GlobalKey<NavigatorState>(debugLabel: 'root'),
+    initialLocation: Routes.home,
+    // Only log navigation events in debug builds.
+    debugLogDiagnostics: kDebugMode,
+    routes: [
+      GoRoute(
+        path: Routes.home,
+        builder: (context, state) => const HomePage(),
+      ),
+      // Add more routes here.
+    ],
+  );
+}
 
-final appRouter = GoRouter(
-  navigatorKey: _rootNavigatorKey,
-  initialLocation: Routes.home,
-  // Only log navigation events in debug builds.
-  debugLogDiagnostics: kDebugMode,
-  routes: [
-    GoRoute(
-      path: Routes.home,
-      builder: (context, state) => const HomePage(),
-    ),
-    // Add more routes here.
-  ],
-);
+final appRouter = createAppRouter();
 ''';
 
   /// Template for the `lib/router/routes.dart` file (GoRouter).
@@ -231,8 +259,11 @@ class AppRouter extends RootStackRouter {
       ];
 }
 
+/// Creates a new [AppRouter] instance for the app or isolated tests.
+AppRouter createAppRouter() => AppRouter();
+
 /// Singleton router instance — create it once and reuse.
-final appRouter = AppRouter();
+final appRouter = createAppRouter();
 ''';
 
   /// Template for the `lib/constants/theme.dart` file when using FlexColorScheme v8.

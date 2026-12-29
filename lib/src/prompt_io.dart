@@ -21,12 +21,14 @@ abstract class PromptIO {
 
   /// Prompts the user to choose one item from [options].
   ///
-  /// Displays a 1-indexed numbered menu and accepts either the item number,
-  /// its label (case-insensitive), or an empty line when [defaultValue] is set.
+  /// Displays a 1-indexed numbered menu and accepts the item number, its label
+  /// (case-insensitive), any alias returned by [aliases] (case-insensitive), or
+  /// an empty line when [defaultValue] is set.
   T askChoice<T>(
     String prompt,
     List<T> options, {
     required String Function(T) label,
+    List<String> Function(T)? aliases,
     T? defaultValue,
   });
 
@@ -104,6 +106,7 @@ class StdPromptIO implements PromptIO {
     String prompt,
     List<T> options, {
     required String Function(T) label,
+    List<String> Function(T)? aliases,
     T? defaultValue,
   }) {
     if (options.isEmpty) {
@@ -139,6 +142,10 @@ class StdPromptIO implements PromptIO {
       final lowered = input.toLowerCase();
       for (final option in options) {
         if (label(option).toLowerCase() == lowered) {
+          return option;
+        }
+        if (aliases != null &&
+            aliases(option).any((alias) => alias.toLowerCase() == lowered)) {
           return option;
         }
       }

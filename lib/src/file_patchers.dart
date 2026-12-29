@@ -3,17 +3,19 @@ library;
 
 final _flutterSectionRegex = RegExp(r'^flutter:\s*(?:#.*)?$');
 final _activeAssetsRegex = RegExp(r'^(\s+)assets:\s*(?:#.*)?$');
+final _flowEmptyAssetsRegex = RegExp(r'^(\s+)assets:\s*\[\s*\]\s*(?:#.*)?$');
 final _commentedAssetsRegex = RegExp(r'^\s*#\s*assets:');
 final _usesMaterialDesignRegex = RegExp(r'^\s+uses-material-design:');
 final _envAssetEntryRegex = RegExp(
-  r'''^\s*-\s*(?:["'])?\.env(?:["'])?\s*(?:#.*)?$''',
+  r'''^\s*-\s*(?:["'])?(?:\./)?\.env(?:["'])?\s*(?:#.*)?$''',
 );
 
 /// Adds `- .env` as an asset under the `flutter:` section of [pubspecContent].
 ///
-/// The operation is idempotent: if an active (uncommented) `- .env` entry is
-/// already present under `flutter:` -> `assets:`, [pubspecContent] is returned
-/// unchanged.
+/// The operation is idempotent: if an active (uncommented) `- .env` or
+/// `- ./.env` entry is already present under `flutter:` -> `assets:`,
+/// [pubspecContent] is returned unchanged. Flow-style `assets: []` is expanded
+/// into a multi-line block.
 String addEnvAssetToPubspec(String pubspecContent) {
   final eol = pubspecContent.contains('\r\n') ? '\r\n' : '\n';
   final hadTrailingNewline = pubspecContent.endsWith('\n');
@@ -52,10 +54,21 @@ String addEnvAssetToPubspec(String pubspecContent) {
 
   // Check for an existing active `assets:` section under `flutter:`.
   for (var i = flutterIdx + 1; i < sectionEnd; i++) {
+    final flowEmptyMatch = _flowEmptyAssetsRegex.firstMatch(lines[i]);
+    if (flowEmptyMatch != null) {
+      final assetsIndent = flowEmptyMatch.group(1)!;
+      final itemIndent =
+          assetsIndent.contains('\t') ? '$assetsIndent\t' : '$assetsIndent  ';
+      lines[i] = '${assetsIndent}assets:';
+      lines.insert(i + 1, '$itemIndent- .env');
+      return _joinLines(lines, eol, hadTrailingNewline: hadTrailingNewline);
+    }
+
     final match = _activeAssetsRegex.firstMatch(lines[i]);
     if (match == null) continue;
 
-    final assetsIndentLen = match.group(1)!.length;
+    final assetsIndent = match.group(1)!;
+    final assetsIndentWidth = _indentWidth(assetsIndent);
     var assetsEnd = sectionEnd;
     for (var j = i + 1; j < sectionEnd; j++) {
       final line = lines[j];
@@ -63,12 +76,12 @@ String addEnvAssetToPubspec(String pubspecContent) {
       if (trimmed.isEmpty || trimmed.startsWith('#')) {
         continue;
       }
-      final leadingSpaces = line.length - line.trimLeft().length;
-      if (leadingSpaces < assetsIndentLen) {
+      final leadingWidth = _indentWidth(line);
+      if (leadingWidth < assetsIndentWidth) {
         assetsEnd = j;
         break;
       }
-      if (leadingSpaces == assetsIndentLen && !trimmed.startsWith('-')) {
+      if (leadingWidth == assetsIndentWidth && !trimmed.startsWith('-')) {
         assetsEnd = j;
         break;
       }
@@ -80,7 +93,8 @@ String addEnvAssetToPubspec(String pubspecContent) {
       }
     }
 
-    final itemIndent = ' ' * (assetsIndentLen + 2);
+    final itemIndent =
+        assetsIndent.contains('\t') ? '$assetsIndent\t' : '$assetsIndent  ';
     lines.insert(i + 1, '$itemIndent- .env');
     return _joinLines(lines, eol, hadTrailingNewline: hadTrailingNewline);
   }
@@ -119,9 +133,11 @@ String addEnvAssetToPubspec(String pubspecContent) {
   return _joinLines(lines, eol, hadTrailingNewline: hadTrailingNewline);
 }
 
-/// Ensures `.env` and `*.env` are listed as active (uncommented, exact-match)
-/// entries in [gitignoreContent].
+/// Ensures `.env` and `*.env` are listed as active (uncommented) entries in
+/// [gitignoreContent].
 ///
+/// Recognizes `.env`, `/.env`, `**/.env`, and `.env*` as covering `.env`,
+/// unless a subsequent negation line (`!.env` / `!/.env`) re-includes it.
 /// Comment lines starting with `#` and partial matches like `.env.local` do not
 /// satisfy the check.
 String addEnvToGitignore(String gitignoreContent) {
@@ -136,8 +152,19 @@ String addEnvToGitignore(String gitignoreContent) {
     if (trimmed.isEmpty || trimmed.startsWith('#')) {
       continue;
     }
-    if (trimmed == '.env') hasDotEnv = true;
-    if (trimmed == '*.env') hasWildcardEnv = true;
+    if (trimmed == '.env' ||
+        trimmed == '/.env' ||
+        trimmed == '**/.env' ||
+        trimmed == '.env*') {
+      hasDotEnv = true;
+    } else if (trimmed == '!.env' || trimmed == '!/.env') {
+      hasDotEnv = false;
+    }
+    if (trimmed == '*.env') {
+      hasWildcardEnv = true;
+    } else if (trimmed == '!*.env') {
+      hasWildcardEnv = false;
+    }
   }
 
   final missing = <String>[
@@ -165,6 +192,21 @@ String addEnvToGitignore(String gitignoreContent) {
     buffer.write('$entry$eol');
   }
   return buffer.toString();
+}
+
+int _indentWidth(String line) {
+  var width = 0;
+  for (var i = 0; i < line.length; i++) {
+    final code = line.codeUnitAt(i);
+    if (code == 0x20) {
+      width += 1;
+    } else if (code == 0x09) {
+      width += 2;
+    } else {
+      break;
+    }
+  }
+  return width;
 }
 
 String _joinLines(

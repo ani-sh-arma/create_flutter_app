@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:create_flutter_app/config.dart';
@@ -5,14 +6,21 @@ import 'package:create_flutter_app/logger.dart';
 import 'package:create_flutter_app/scaffolder.dart';
 import 'package:create_flutter_app/src/exceptions.dart';
 import 'package:create_flutter_app/src/process_runner.dart';
+import 'package:create_flutter_app/src/spinner.dart';
 import 'package:test/test.dart';
 
 class _RecordedCall {
   final String executable;
   final List<String> arguments;
   final String? workingDirectory;
+  final Duration? timeout;
 
-  _RecordedCall(this.executable, this.arguments, this.workingDirectory);
+  _RecordedCall(
+    this.executable,
+    this.arguments,
+    this.workingDirectory,
+    this.timeout,
+  );
 }
 
 class _FakeProcessRunner implements ProcessRunner {
@@ -33,7 +41,9 @@ class _FakeProcessRunner implements ProcessRunner {
     String? workingDirectory,
     Duration? timeout,
   }) {
-    calls.add(_RecordedCall(executable, List.of(arguments), workingDirectory));
+    calls.add(
+      _RecordedCall(executable, List.of(arguments), workingDirectory, timeout),
+    );
     return onRun(executable, arguments, workingDirectory);
   }
 }
@@ -386,5 +396,308 @@ void main() {
         expect(await Directory(config.projectPath).exists(), isFalse);
       },
     );
+
+    test(
+      'patches pubspec.yaml and writes .env before flutter pub add runs',
+      () async {
+        String? pubspecDuringPubAdd;
+        bool? envExistsDuringPubAdd;
+
+        final runner = _FakeProcessRunner((exe, args, cwd) async {
+          if (exe == 'flutter' && args.first == 'create') {
+            await _simulateFlutterCreate(args.last);
+          }
+          if (exe == 'flutter' && args.first == 'pub' && args[1] == 'add') {
+            pubspecDuringPubAdd ??=
+                await File('$cwd/pubspec.yaml').readAsString();
+            envExistsDuringPubAdd ??= File('$cwd/.env').existsSync();
+          }
+          return ProcessResult(1, 0, 'ok', '');
+        });
+
+        final config = Config(
+          projectName: 'env_first_app',
+          outputDirectory: tempDir.path,
+          stateManagement: StateManagementOption.provider,
+          routing: RoutingOption.none,
+          useFlexColorScheme: false,
+          createLocalStorageService: false,
+          initializeSizeUtils: false,
+          initializeDotEnv: true,
+        );
+
+        await scaffoldProject(
+          config,
+          processRunner: runner,
+          logger: Logger(out: StringBuffer(), err: StringBuffer()),
+          handleSignals: false,
+        );
+
+        expect(pubspecDuringPubAdd, contains('  assets:\n    - .env\n'));
+        expect(envExistsDuringPubAdd, isTrue);
+      },
+    );
+
+    test(
+      'passes --platforms, --description, and commandTimeout to runner',
+      () async {
+        final out = StringBuffer();
+        final runner = _FakeProcessRunner((exe, args, cwd) async {
+          if (exe == 'flutter' && args.first == 'create') {
+            await _simulateFlutterCreate(args.last);
+          }
+          return ProcessResult(1, 0, 'ok', '');
+        });
+
+        final config = Config(
+          projectName: 'platform_app',
+          outputDirectory: tempDir.path,
+          platforms: const ['android', 'ios', 'web'],
+          description: 'My cool app',
+          stateManagement: StateManagementOption.none,
+          routing: RoutingOption.none,
+          useFlexColorScheme: false,
+          createLocalStorageService: false,
+          initializeSizeUtils: false,
+          initializeDotEnv: false,
+        );
+
+        const customTimeout = Duration(seconds: 42);
+        await scaffoldProject(
+          config,
+          processRunner: runner,
+          logger: Logger(
+            out: out,
+            err: StringBuffer(),
+            useColorOut: false,
+            useColorErr: false,
+          ),
+          handleSignals: false,
+          commandTimeout: customTimeout,
+        );
+
+        expect(
+          runner.calls.first.arguments,
+          equals([
+            'create',
+            '--project-name',
+            'platform_app',
+            '--platforms',
+            'android,ios,web',
+            '--description',
+            'My cool app',
+            config.projectPath,
+          ]),
+        );
+        expect(runner.calls.first.timeout, equals(customTimeout));
+        expect(runner.calls.last.timeout, equals(customTimeout));
+        expect(out.toString(), contains('[1/3]'));
+        expect(out.toString(), contains('[3/3]'));
+        expect(
+          out.toString(),
+          matches(RegExp(r'Project created successfully at .* in \d+\.\ds!')),
+        );
+      },
+    );
+
+    test(
+      'refuses dangling symlink and non-directory outputDirectory',
+      () async {
+        final linkPath = '${tempDir.path}/dangling_app';
+        final danglingLink = Link(linkPath);
+        await danglingLink.create('${tempDir.path}/does_not_exist');
+
+        final runner = _FakeProcessRunner((_, __, ___) async {
+          fail('ProcessRunner should not be invoked');
+        });
+
+        final linkConfig = Config(
+          projectName: 'dangling_app',
+          outputDirectory: tempDir.path,
+          stateManagement: StateManagementOption.none,
+          routing: RoutingOption.none,
+          useFlexColorScheme: false,
+          createLocalStorageService: false,
+          initializeSizeUtils: false,
+          initializeDotEnv: false,
+        );
+
+        await expectLater(
+          () => scaffoldProject(
+            linkConfig,
+            processRunner: runner,
+            logger: Logger(out: StringBuffer(), err: StringBuffer()),
+            handleSignals: false,
+          ),
+          throwsA(isA<ScaffoldException>()),
+        );
+        expect(
+          FileSystemEntity.typeSync(linkPath, followLinks: false),
+          equals(FileSystemEntityType.link),
+        );
+
+        final outputFile = File('${tempDir.path}/not_a_dir');
+        await outputFile.writeAsString('keep me');
+        final badOutputConfig = linkConfig.copyWith(
+          projectName: 'child_app',
+          outputDirectory: outputFile.path,
+        );
+        await expectLater(
+          () => scaffoldProject(
+            badOutputConfig,
+            processRunner: runner,
+            logger: Logger(out: StringBuffer(), err: StringBuffer()),
+            handleSignals: false,
+          ),
+          throwsA(
+            isA<ScaffoldException>().having(
+              (e) => e.message,
+              'message',
+              contains('not a directory'),
+            ),
+          ),
+        );
+        expect(await outputFile.readAsString(), equals('keep me'));
+      },
+    );
+
+    test('shell-quotes cd command when project path has spaces', () async {
+      final spacedDir = Directory('${tempDir.path}/my apps');
+      await spacedDir.create();
+      final out = StringBuffer();
+      final runner = _FakeProcessRunner((exe, args, cwd) async {
+        if (exe == 'flutter' && args.first == 'create') {
+          await _simulateFlutterCreate(args.last);
+        }
+        return ProcessResult(1, 0, 'ok', '');
+      });
+
+      final config = Config(
+        projectName: 'spaced_app',
+        outputDirectory: spacedDir.path,
+        stateManagement: StateManagementOption.none,
+        routing: RoutingOption.none,
+        useFlexColorScheme: false,
+        createLocalStorageService: false,
+        initializeSizeUtils: false,
+        initializeDotEnv: false,
+      );
+
+      await scaffoldProject(
+        config,
+        processRunner: runner,
+        logger: Logger(
+          out: out,
+          err: StringBuffer(),
+          useColorOut: false,
+          useColorErr: false,
+        ),
+        handleSignals: false,
+      );
+
+      expect(out.toString(), contains('cd "${config.projectPath}"'));
+    });
+  });
+
+  group('SystemProcessRunner', () {
+    test('times out cleanly and throws ScaffoldException', () async {
+      const runner = SystemProcessRunner();
+      final script = File('${tempDir.path}/sleep_script.dart');
+      await script.writeAsString('''
+import 'dart:io';
+void main() {
+  stdout.writeln('starting');
+  sleep(const Duration(seconds: 30));
+}
+''');
+
+      await expectLater(
+        () => runner.run(Platform.resolvedExecutable, [
+          'run',
+          script.path,
+        ], timeout: const Duration(milliseconds: 250)),
+        throwsA(
+          isA<ScaffoldException>().having(
+            (e) => e.message,
+            'message',
+            contains('timed out'),
+          ),
+        ),
+      );
+    });
+
+    test('cancelActive terminates an active child process', () async {
+      const runner = SystemProcessRunner();
+      final script = File('${tempDir.path}/long_script.dart');
+      await script.writeAsString('''
+import 'dart:io';
+void main() {
+  sleep(const Duration(seconds: 30));
+}
+''');
+
+      final future = runner.run(Platform.resolvedExecutable, [
+        'run',
+        script.path,
+      ], timeout: const Duration(seconds: 15));
+
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+      await SystemProcessRunner.cancelActive();
+      final result = await future;
+      expect(result.exitCode, isNot(0));
+    });
+  });
+
+  group('Spinner', () {
+    test('formatElapsed formats seconds and minutes', () {
+      expect(formatElapsed(const Duration(milliseconds: 360)), equals('0.4s'));
+      expect(
+        formatElapsed(const Duration(milliseconds: 12300)),
+        equals('12.3s'),
+      );
+      expect(formatElapsed(const Duration(seconds: 125)), equals('2m 5s'));
+    });
+
+    test('disabled mode emits single info line with no timer', () {
+      final out = StringBuffer();
+      final logger = Logger(
+        out: out,
+        err: StringBuffer(),
+        useColorOut: false,
+        useColorErr: false,
+      );
+      final spinner = Spinner('Working...', logger: logger, enabled: false)
+        ..start();
+      spinner.succeed('Done');
+
+      expect(spinner.isRunning, isFalse);
+      expect(out.toString(), contains('[INFO] Working...\n'));
+      expect(out.toString(), contains('[✓] Done ('));
+    });
+
+    test('enabled mode renders frames and clears line on stop', () async {
+      final out = StringBuffer();
+      final spinnerOut = StringBuffer();
+      final logger = Logger(
+        out: out,
+        err: StringBuffer(),
+        useColorOut: false,
+        useColorErr: false,
+      );
+      final spinner = Spinner(
+        'Working...',
+        logger: logger,
+        enabled: true,
+        out: spinnerOut,
+        interval: const Duration(milliseconds: 10),
+      )..start();
+      await Future<void>.delayed(const Duration(milliseconds: 35));
+      spinner.succeed('Finished');
+
+      expect(spinner.isRunning, isFalse);
+      expect(spinnerOut.toString(), contains('Working...'));
+      expect(spinnerOut.toString(), contains('\r\x1B[2K'));
+      expect(out.toString(), contains('[✓] Finished ('));
+    });
   });
 }

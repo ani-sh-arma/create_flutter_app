@@ -1,8 +1,15 @@
 name: create_flutter_app
-description: A CLI to scaffold Flutter projects with customizable setup.
+description: A CLI tool to scaffold Flutter projects with configurable state management, routing, theming, storage, and environment setup.
 version: 1.3.0
 homepage: https://github.com/ani-sh-arma/create_flutter_app
 repository: https://github.com/ani-sh-arma/create_flutter_app
+issue_tracker: https://github.com/ani-sh-arma/create_flutter_app/issues
+topics:
+  - cli
+  - flutter
+  - scaffolding
+  - generator
+  - template
 
 environment:
   sdk: ^3.7.2
