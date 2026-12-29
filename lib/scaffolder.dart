@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:create_flutter_app/config.dart';
 import 'package:create_flutter_app/logger.dart';
+import 'package:create_flutter_app/src/cli_theme.dart';
 import 'package:create_flutter_app/src/exceptions.dart';
 import 'package:create_flutter_app/src/file_patchers.dart';
 import 'package:create_flutter_app/src/process_runner.dart';
@@ -139,6 +140,15 @@ Future<void> scaffoldProject(
     final buildRunnerTimeout = commandTimeout ?? _defaultBuildRunnerTimeout;
     final formatTimeout = commandTimeout ?? _defaultFormatTimeout;
 
+    final theme = CliTheme(useColor: log.useColorOut);
+    log.plain(
+      theme.renderBox(
+        title: 'Project Configuration',
+        lines: theme.renderKeyValueRows(_buildConfigRows(config, theme)),
+      ),
+    );
+    log.plain('');
+
     step++;
     final createSpinner = Spinner(
       '[$step/$totalSteps] Creating project at $projectPath...',
@@ -255,63 +265,82 @@ Future<void> scaffoldProject(
   }
 }
 
-void _printDryRunSummary(Config config, ScaffoldPlan plan, Logger log) {
-  log.plain('=== DRY RUN — nothing will be created ===');
-  log.plain('');
-  log.plain('Project name   : ${config.projectName}');
-  log.plain('Target path    : ${config.projectPath}');
-  if (config.org != null && config.org!.isNotEmpty) {
-    log.plain('Organization   : ${config.org}');
-  }
-  if (config.platforms != null && config.platforms!.isNotEmpty) {
-    log.plain('Platforms      : ${config.platforms!.join(', ')}');
-  }
-  if (config.description != null && config.description!.isNotEmpty) {
-    log.plain('Description    : ${config.description}');
-  }
-  log.plain('State mgmt     : ${config.stateManagement.name}');
-  log.plain('Routing        : ${config.routing.name}');
-  log.plain('FlexColorScheme: ${config.useFlexColorScheme}');
-  log.plain('GoogleFonts    : ${config.useGoogleFonts}');
-  log.plain('LocalStorage   : ${config.createLocalStorageService}');
-  log.plain('SecureStorage  : ${config.createSecureStorageService}');
-  log.plain('Drift          : ${config.useDrift}');
-  log.plain('SizeUtils      : ${config.initializeSizeUtils}');
-  log.plain('DotEnv         : ${config.initializeDotEnv}');
+List<(String, String)> _buildConfigRows(Config config, CliTheme theme) {
+  String flag(bool enabled) =>
+      enabled ? theme.badgeEnabled('Enabled') : theme.badgeDisabled('Off');
 
-  if (plan.runtimeDependencies.isNotEmpty) {
+  return <(String, String)>[
+    ('Project name', theme.bold(config.projectName)),
+    ('Target path', config.projectPath),
+    if (config.org != null && config.org!.isNotEmpty)
+      ('Organization', config.org!),
+    if (config.platforms != null && config.platforms!.isNotEmpty)
+      ('Platforms', config.platforms!.join(', ')),
+    if (config.description != null && config.description!.isNotEmpty)
+      ('Description', config.description!),
+    ('State mgmt', theme.accent(config.stateManagement.name)),
+    ('Routing', theme.accent(config.routing.name)),
+    ('FlexColorScheme', flag(config.useFlexColorScheme)),
+    ('GoogleFonts', flag(config.useGoogleFonts)),
+    ('LocalStorage', flag(config.createLocalStorageService)),
+    ('SecureStorage', flag(config.createSecureStorageService)),
+    ('Drift', flag(config.useDrift)),
+    ('SizeUtils', flag(config.initializeSizeUtils)),
+    ('DotEnv', flag(config.initializeDotEnv)),
+  ];
+}
+
+void _printDryRunSummary(Config config, ScaffoldPlan plan, Logger log) {
+  final theme = CliTheme(useColor: log.useColorOut);
+
+  log.plain(theme.warning('=== DRY RUN — nothing will be created ==='));
+  log.plain('');
+  log.plain(
+    theme.renderBox(
+      title: 'Configuration',
+      lines: theme.renderKeyValueRows(_buildConfigRows(config, theme)),
+    ),
+  );
+
+  if (plan.runtimeDependencies.isNotEmpty || plan.devDependencies.isNotEmpty) {
     log.plain('');
-    log.plain('Runtime dependencies: ${plan.runtimeDependencies.join(', ')}');
-  }
-  if (plan.devDependencies.isNotEmpty) {
-    log.plain('Dev dependencies    : ${plan.devDependencies.join(', ')}');
+    log.plain(theme.accent('Dependencies'));
+    if (plan.runtimeDependencies.isNotEmpty) {
+      log.plain(
+        '  Runtime dependencies: ${plan.runtimeDependencies.join(', ')}',
+      );
+    }
+    if (plan.devDependencies.isNotEmpty) {
+      log.plain('  Dev dependencies    : ${plan.devDependencies.join(', ')}');
+    }
   }
 
   if (plan.runsBuildRunner) {
     log.plain('');
-    log.plain(
-      'Code generation     : dart run build_runner build --delete-conflicting-outputs',
-    );
+    log.plain(theme.accent('Code generation'));
+    log.plain('  dart run build_runner build --delete-conflicting-outputs');
   }
 
   final sep = Platform.pathSeparator;
   log.plain('');
-  log.plain('Directories:');
+  log.plain(theme.accent('Directories'));
   for (final dir in plan.standardDirectories) {
     final suffix =
-        plan.emptyDirectoriesForGitkeep.contains(dir) ? ' (.gitkeep)' : '';
+        plan.emptyDirectoriesForGitkeep.contains(dir)
+            ? theme.dim(' (.gitkeep)')
+            : '';
     log.plain('  ${_joinPath(config.projectPath, dir)}$sep$suffix');
   }
 
   log.plain('');
-  log.plain('Files to generate:');
+  log.plain(theme.accent('Files to generate'));
   for (final path in plan.filesToWrite.keys) {
     log.plain('  ${_joinPath(config.projectPath, path)}');
   }
 
   if (plan.filesToModify.isNotEmpty) {
     log.plain('');
-    log.plain('Files to modify:');
+    log.plain(theme.accent('Files to modify'));
     for (final path in plan.filesToModify) {
       log.plain('  ${_joinPath(config.projectPath, path)}');
     }
@@ -526,20 +555,23 @@ Future<void> _runOrThrow(
 }
 
 void _printNextSteps(Config config, ScaffoldPlan plan, Logger log) {
+  final theme = CliTheme(useColor: log.useColorOut);
+  final lines = <String>[
+    '${theme.dim(r'$')} ${theme.bold('cd ${_shellQuotePath(config.projectPath)}')}',
+    '${theme.dim(r'$')} ${theme.bold('flutter run')}',
+    if (config.initializeDotEnv || plan.runsBuildRunner) '',
+    if (config.initializeDotEnv)
+      theme.warning(
+        '# Review .env and keep real secrets out of client builds (bundled as plaintext assets).',
+      ),
+    if (plan.runsBuildRunner)
+      theme.dim(
+        '# After modifying annotated routes, providers, or database tables, re-run: dart run build_runner build --delete-conflicting-outputs',
+      ),
+  ];
+
   log.plain('');
-  log.plain('Next steps:');
-  log.plain('  cd ${_shellQuotePath(config.projectPath)}');
-  log.plain('  flutter run');
-  if (config.initializeDotEnv) {
-    log.plain(
-      '  # Review .env and keep real secrets out of client builds (bundled as plaintext assets).',
-    );
-  }
-  if (plan.runsBuildRunner) {
-    log.plain(
-      '  # After modifying annotated routes, providers, or database tables, re-run: dart run build_runner build --delete-conflicting-outputs',
-    );
-  }
+  log.plain(theme.renderBox(title: 'Next steps:', lines: lines));
 }
 
 String _shellQuotePath(String path) {

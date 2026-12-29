@@ -2,9 +2,11 @@ import 'package:args/args.dart';
 
 import 'config.dart';
 import 'logger.dart';
+import 'src/cli_theme.dart';
 import 'src/exceptions.dart';
 import 'src/prompt_io.dart';
 import 'src/scaffold_plan.dart';
+import 'version.dart';
 
 /// Reserved Dart keywords, built-in identifiers, and contextual keywords that
 /// cannot be used as package names.
@@ -549,6 +551,12 @@ Future<Config> promptUserPreferences(
     );
   }
 
+  if (!useDefaults && promptIO.isInteractive && missing.isNotEmpty && !quiet) {
+    final theme = CliTheme(useColor: !noColor && log.useColorOut);
+    log.plain(theme.renderBanner(packageVersion));
+    log.plain('');
+  }
+
   // --- resolve project name ---
   var name =
       cliName ??
@@ -584,6 +592,20 @@ Future<Config> promptUserPreferences(
             ],
             _ => const [],
           },
+      description:
+          (option) => switch (option) {
+            StateManagementOption.none =>
+              'No extra state management boilerplate',
+            StateManagementOption.provider =>
+              'Classic ChangeNotifier + MultiProvider',
+            StateManagementOption.riverpod =>
+              'Modern NotifierProvider (no codegen)',
+            StateManagementOption.riverpodGen =>
+              'Annotated @riverpod + build_runner',
+            StateManagementOption.bloc => 'BLoC / Cubit with CounterCubit',
+            StateManagementOption.signals =>
+              'Fine-grained reactive SignalBuilder',
+          },
       defaultValue: StateManagementOption.none,
     );
   }
@@ -613,6 +635,15 @@ Future<Config> promptUserPreferences(
               'go_router_typed',
             ],
             RoutingOption.autoRoute => const ['auto-route', 'auto_route'],
+          },
+      description:
+          (option) => switch (option) {
+            RoutingOption.none => 'Built-in Navigator 1.0',
+            RoutingOption.goRouter => 'Declarative routing with go_router',
+            RoutingOption.goRouterTyped =>
+              'Type-safe @TypedGoRoute + build_runner',
+            RoutingOption.autoRoute =>
+              'Annotation-based routing + build_runner',
           },
       defaultValue: RoutingOption.none,
     );

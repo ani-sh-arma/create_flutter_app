@@ -142,7 +142,14 @@ class Spinner {
 
   void _render() {
     final frame = _frames[_frameIndex];
-    _out.write('\r\x1B[2K$frame $_message (${formatElapsed(elapsed)})');
+    final timer = '(${formatElapsed(elapsed)})';
+    if (enabled) {
+      _out.write(
+        '\r\x1B[2K\x1B[96m$frame\x1B[0m $_message \x1B[90m$timer\x1B[0m',
+      );
+    } else {
+      _out.write('\r\x1B[2K$frame $_message $timer');
+    }
   }
 
   void _clearLine() {

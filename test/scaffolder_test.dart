@@ -153,9 +153,9 @@ void main() {
         expect(stdoutText, isNot(contains('[INFO]')));
         expect(stdoutText, contains('Organization   : com.example'));
         expect(stdoutText, contains('flex_color_scheme:^8.2.0'));
-        expect(stdoutText, contains('GoogleFonts    : false'));
-        expect(stdoutText, contains('SecureStorage  : false'));
-        expect(stdoutText, contains('Drift          : false'));
+        expect(stdoutText, contains('GoogleFonts    : ○ Off'));
+        expect(stdoutText, contains('SecureStorage  : ○ Off'));
+        expect(stdoutText, contains('Drift          : ○ Off'));
         expect(stdoutText, contains('build_runner:^2.4.0'));
         expect(
           stdoutText,
