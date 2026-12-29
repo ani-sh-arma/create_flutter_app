@@ -169,6 +169,9 @@ void main() {
         initializeDotEnv: false,
       );
       expect(config.dryRun, isFalse);
+      expect(config.useGoogleFonts, isFalse);
+      expect(config.createSecureStorageService, isFalse);
+      expect(config.useDrift, isFalse);
       expect(config.outputDirectory, isNull);
       expect(config.org, isNull);
       expect(config.platforms, isNull);
@@ -314,10 +317,16 @@ void main() {
         isNot(equals(base)),
       );
       expect(base.copyWith(useFlexColorScheme: true), isNot(equals(base)));
+      expect(base.copyWith(useGoogleFonts: true), isNot(equals(base)));
       expect(
         base.copyWith(createLocalStorageService: true),
         isNot(equals(base)),
       );
+      expect(
+        base.copyWith(createSecureStorageService: true),
+        isNot(equals(base)),
+      );
+      expect(base.copyWith(useDrift: true), isNot(equals(base)));
       expect(base.copyWith(initializeSizeUtils: true), isNot(equals(base)));
       expect(base.copyWith(initializeDotEnv: true), isNot(equals(base)));
       expect(base.copyWith(dryRun: true), isNot(equals(base)));
@@ -367,14 +376,78 @@ void main() {
 
     test('contains expected values', () {
       final names = StateManagementOption.values.map((e) => e.name).toList();
-      expect(names, containsAll(['none', 'provider', 'riverpod', 'bloc']));
+      expect(
+        names,
+        containsAll([
+          'none',
+          'provider',
+          'riverpod',
+          'riverpodGen',
+          'bloc',
+          'signals',
+        ]),
+      );
+    });
+
+    test('parse accepts canonical names and kebab/snake aliases', () {
+      expect(
+        StateManagementOption.parse('none'),
+        equals(StateManagementOption.none),
+      );
+      expect(
+        StateManagementOption.parse('NONE'),
+        equals(StateManagementOption.none),
+      );
+      expect(
+        StateManagementOption.parse('provider'),
+        equals(StateManagementOption.provider),
+      );
+      expect(
+        StateManagementOption.parse('riverpod'),
+        equals(StateManagementOption.riverpod),
+      );
+      expect(
+        StateManagementOption.parse('riverpodGen'),
+        equals(StateManagementOption.riverpodGen),
+      );
+      expect(
+        StateManagementOption.parse('riverpod-gen'),
+        equals(StateManagementOption.riverpodGen),
+      );
+      expect(
+        StateManagementOption.parse('riverpod_gen'),
+        equals(StateManagementOption.riverpodGen),
+      );
+      expect(
+        StateManagementOption.parse('RIVERPOD-GEN'),
+        equals(StateManagementOption.riverpodGen),
+      );
+      expect(
+        StateManagementOption.parse('bloc'),
+        equals(StateManagementOption.bloc),
+      );
+      expect(
+        StateManagementOption.parse('signals'),
+        equals(StateManagementOption.signals),
+      );
+      expect(
+        StateManagementOption.parse('SIGNALS'),
+        equals(StateManagementOption.signals),
+      );
+      expect(
+        () => StateManagementOption.parse('getx'),
+        throwsA(isA<FormatException>()),
+      );
     });
   });
 
   group('RoutingOption', () {
-    test('contains goRouter and autoRoute', () {
+    test('contains goRouter, goRouterTyped, and autoRoute', () {
       final names = RoutingOption.values.map((e) => e.name).toList();
-      expect(names, containsAll(['none', 'goRouter', 'autoRoute']));
+      expect(
+        names,
+        containsAll(['none', 'goRouter', 'goRouterTyped', 'autoRoute']),
+      );
     });
 
     test('parse accepts canonical names and kebab/snake aliases', () {
@@ -384,6 +457,22 @@ void main() {
       expect(RoutingOption.parse('go-router'), equals(RoutingOption.goRouter));
       expect(RoutingOption.parse('go_router'), equals(RoutingOption.goRouter));
       expect(RoutingOption.parse('GO-ROUTER'), equals(RoutingOption.goRouter));
+      expect(
+        RoutingOption.parse('goRouterTyped'),
+        equals(RoutingOption.goRouterTyped),
+      );
+      expect(
+        RoutingOption.parse('go-router-typed'),
+        equals(RoutingOption.goRouterTyped),
+      );
+      expect(
+        RoutingOption.parse('go_router_typed'),
+        equals(RoutingOption.goRouterTyped),
+      );
+      expect(
+        RoutingOption.parse('GO-ROUTER-TYPED'),
+        equals(RoutingOption.goRouterTyped),
+      );
       expect(RoutingOption.parse('autoRoute'), equals(RoutingOption.autoRoute));
       expect(
         RoutingOption.parse('auto-route'),
@@ -587,7 +676,11 @@ void main() {
       );
       expect(err.toString(), contains('Invalid choice'));
 
-      final aliasIo = _makePromptIO(['go-router', 'AUTO_ROUTE']);
+      final aliasIo = _makePromptIO([
+        'go-router',
+        'go_router_typed',
+        'AUTO_ROUTE',
+      ]);
       expect(
         aliasIo.askChoice(
           'Routing:',
@@ -597,6 +690,10 @@ void main() {
               (o) => switch (o) {
                 RoutingOption.none => const [],
                 RoutingOption.goRouter => const ['go-router', 'go_router'],
+                RoutingOption.goRouterTyped => const [
+                  'go-router-typed',
+                  'go_router_typed',
+                ],
                 RoutingOption.autoRoute => const ['auto-route', 'auto_route'],
               },
         ),
@@ -611,6 +708,28 @@ void main() {
               (o) => switch (o) {
                 RoutingOption.none => const [],
                 RoutingOption.goRouter => const ['go-router', 'go_router'],
+                RoutingOption.goRouterTyped => const [
+                  'go-router-typed',
+                  'go_router_typed',
+                ],
+                RoutingOption.autoRoute => const ['auto-route', 'auto_route'],
+              },
+        ),
+        equals(RoutingOption.goRouterTyped),
+      );
+      expect(
+        aliasIo.askChoice(
+          'Routing:',
+          RoutingOption.values,
+          label: (o) => o.name,
+          aliases:
+              (o) => switch (o) {
+                RoutingOption.none => const [],
+                RoutingOption.goRouter => const ['go-router', 'go_router'],
+                RoutingOption.goRouterTyped => const [
+                  'go-router-typed',
+                  'go_router_typed',
+                ],
                 RoutingOption.autoRoute => const ['auto-route', 'auto_route'],
               },
         ),
@@ -664,7 +783,7 @@ void main() {
         final choiceOut = StringBuffer();
         final choiceErr = StringBuffer();
         final choiceIo = _makePromptIO(
-          ['0', '5', 'RIVERPOD'],
+          ['0', '7', 'RIVERPOD'],
           out: choiceOut,
           err: choiceErr,
         );
@@ -677,7 +796,7 @@ void main() {
         expect(picked, equals(StateManagementOption.riverpod));
         expect(choiceOut.toString(), contains('(default)'));
         expect(choiceErr.toString(), contains('Invalid choice "0"'));
-        expect(choiceErr.toString(), contains('Invalid choice "5"'));
+        expect(choiceErr.toString(), contains('Invalid choice "7"'));
 
         // askBool accepts yes/n/NO/YES and renders [Y/n] vs [y/N].
         final boolOut = StringBuffer();
@@ -736,16 +855,44 @@ void main() {
       expect(result['name'], equals('my_app'));
     });
 
-    test('parses --state-management option', () {
+    test('parses --state-management option including new aliases', () {
       final parser = buildArgParser();
-      final result = parser.parse(['--state-management', 'riverpod']);
-      expect(result['state-management'], equals('riverpod'));
+      expect(
+        parser.parse(['--state-management', 'riverpod'])['state-management'],
+        equals('riverpod'),
+      );
+      expect(
+        parser.parse(['--state-management', 'riverpodGen'])['state-management'],
+        equals('riverpodGen'),
+      );
+      expect(
+        parser.parse([
+          '--state-management',
+          'riverpod-gen',
+        ])['state-management'],
+        equals('riverpod-gen'),
+      );
+      expect(
+        parser.parse([
+          '--state-management',
+          'riverpod_gen',
+        ])['state-management'],
+        equals('riverpod_gen'),
+      );
+      expect(
+        parser.parse(['--state-management', 'signals'])['state-management'],
+        equals('signals'),
+      );
     });
 
     test('parses --routing option case-insensitively including aliases', () {
       final parser = buildArgParser();
       expect(parser.parse(['--routing', 'goRouter'])['routing'], 'goRouter');
       expect(parser.parse(['--routing', 'go-router'])['routing'], 'go-router');
+      expect(
+        parser.parse(['--routing', 'go-router-typed'])['routing'],
+        'go-router-typed',
+      );
       expect(
         parser.parse(['--routing', 'AUTO-ROUTE'])['routing'],
         'AUTO-ROUTE',
@@ -783,7 +930,10 @@ void main() {
       expect(result['defaults'], isFalse);
       expect(result['verbose'], isFalse);
       expect(result['flex-color-scheme'], isFalse);
+      expect(result['google-fonts'], isFalse);
       expect(result['local-storage'], isFalse);
+      expect(result['secure-storage'], isFalse);
+      expect(result['drift'], isFalse);
       expect(result['size-utils'], isFalse);
       expect(result['dotenv'], isFalse);
     });
@@ -890,10 +1040,13 @@ void main() {
         'demo_app',
         'riverpod',
         '2',
-        'y',
-        'n',
-        'yes',
-        '',
+        'y', // flex-color-scheme
+        'y', // google-fonts
+        'n', // local-storage
+        'y', // secure-storage
+        'y', // drift
+        'yes', // size-utils
+        '', // dotenv
       ], isInteractive: true);
 
       final config = await promptUserPreferences(
@@ -907,7 +1060,10 @@ void main() {
       expect(config.stateManagement, equals(StateManagementOption.riverpod));
       expect(config.routing, equals(RoutingOption.goRouter));
       expect(config.useFlexColorScheme, isTrue);
+      expect(config.useGoogleFonts, isTrue);
       expect(config.createLocalStorageService, isFalse);
+      expect(config.createSecureStorageService, isTrue);
+      expect(config.useDrift, isTrue);
       expect(config.initializeSizeUtils, isTrue);
       expect(config.initializeDotEnv, isFalse);
     });
@@ -977,10 +1133,13 @@ void main() {
           'provider',
           'provider',
           'go-router',
-          'n',
-          'n',
-          'n',
-          'n',
+          'n', // flex-color-scheme
+          'n', // google-fonts
+          'n', // local-storage
+          'n', // secure-storage
+          'n', // drift
+          'n', // size-utils
+          'n', // dotenv
           'provider',
           'safe_app',
         ], isInteractive: true);
@@ -1022,13 +1181,22 @@ void main() {
         final cases = <(String name, List<String> flags)>[
           ('provider', ['--state-management', 'provider']),
           ('flutter_riverpod', ['--state-management', 'riverpod']),
+          ('riverpod_annotation', ['--state-management', 'riverpod-gen']),
+          ('riverpod_generator', ['--state-management', 'riverpod_gen']),
           ('flutter_bloc', ['--state-management', 'bloc']),
+          ('signals_flutter', ['--state-management', 'signals']),
           ('go_router', ['--routing', 'go_router']),
+          ('go_router_builder', ['--routing', 'go-router-typed']),
           ('auto_route', ['--routing', 'auto_route']),
           ('auto_route_generator', ['--routing', 'auto_route']),
           ('build_runner', ['--routing', 'auto_route']),
           ('flex_color_scheme', ['--flex-color-scheme']),
+          ('google_fonts', ['--google-fonts']),
           ('shared_preferences', ['--local-storage']),
+          ('flutter_secure_storage', ['--secure-storage']),
+          ('drift', ['--drift']),
+          ('drift_flutter', ['--drift']),
+          ('drift_dev', ['--drift']),
           ('flutter_dotenv', ['--dotenv']),
         ];
 
@@ -1061,6 +1229,9 @@ void main() {
           '--state-management',
           'bloc',
           '--no-flex-color-scheme',
+          '--no-google-fonts',
+          '--no-secure-storage',
+          '--no-drift',
           '--no-dotenv',
           '--org',
           'io.my_org.app_2',
@@ -1083,7 +1254,10 @@ void main() {
         expect(config.stateManagement, equals(StateManagementOption.bloc));
         expect(config.routing, equals(RoutingOption.autoRoute));
         expect(config.useFlexColorScheme, isFalse);
+        expect(config.useGoogleFonts, isFalse);
         expect(config.createLocalStorageService, isTrue);
+        expect(config.createSecureStorageService, isFalse);
+        expect(config.useDrift, isFalse);
         expect(config.initializeSizeUtils, isFalse);
         expect(config.initializeDotEnv, isFalse);
 
@@ -1091,6 +1265,9 @@ void main() {
         expect(prompted, isNot(contains('Project Name')));
         expect(prompted, isNot(contains('Choose state management')));
         expect(prompted, isNot(contains('flex_color_scheme')));
+        expect(prompted, isNot(contains('google_fonts')));
+        expect(prompted, isNot(contains('SecureStorageService')));
+        expect(prompted, isNot(contains('Drift')));
         expect(prompted, isNot(contains('flutter_dotenv')));
         expect(prompted, contains('Choose routing:'));
         expect(prompted, contains('LocalStorageService'));

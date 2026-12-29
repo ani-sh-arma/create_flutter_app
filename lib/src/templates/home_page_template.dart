@@ -20,11 +20,15 @@ String buildHomePageDart(Config config) {
       packageImports.add('package:provider/provider.dart');
       relativeImports.add('providers/counter_provider.dart');
     case StateManagementOption.riverpod:
+    case StateManagementOption.riverpodGen:
       packageImports.add('package:flutter_riverpod/flutter_riverpod.dart');
       relativeImports.add('providers/counter_notifier.dart');
     case StateManagementOption.bloc:
       packageImports.add('package:flutter_bloc/flutter_bloc.dart');
       relativeImports.add('cubits/counter_cubit.dart');
+    case StateManagementOption.signals:
+      packageImports.add('package:signals_flutter/signals_flutter.dart');
+      relativeImports.add('signals/counter_signal.dart');
   }
 
   packageImports.sort();
@@ -52,9 +56,12 @@ String buildHomePageDart(Config config) {
     case StateManagementOption.provider:
       buffer.write(_providerBody);
     case StateManagementOption.riverpod:
+    case StateManagementOption.riverpodGen:
       buffer.write(_riverpodBody);
     case StateManagementOption.bloc:
       buffer.write(_blocBody);
+    case StateManagementOption.signals:
+      buffer.write(_signalsBody);
   }
 
   return buffer.toString();
@@ -157,6 +164,35 @@ class HomePage extends StatelessWidget {
       ),
       floatingActionButton: FloatingActionButton(
         onPressed: () => context.read<CounterCubit>().increment(),
+        tooltip: 'Increment',
+        child: const Icon(Icons.add),
+      ),
+    );
+  }
+}
+''';
+
+const String _signalsBody = '''
+class HomePage extends StatelessWidget {
+  const HomePage({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Counter'),
+      ),
+      body: Center(
+        child: SignalBuilder(
+          builder:
+              (context) => Text(
+                'Count: \${counterSignal.value}',
+                style: Theme.of(context).textTheme.headlineMedium,
+              ),
+        ),
+      ),
+      floatingActionButton: FloatingActionButton(
+        onPressed: incrementCounter,
         tooltip: 'Increment',
         child: const Icon(Icons.add),
       ),

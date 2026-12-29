@@ -11,8 +11,40 @@ enum StateManagementOption {
   /// Uses the `flutter_riverpod` package.
   riverpod,
 
+  /// Uses `flutter_riverpod` with `riverpod_annotation` / `riverpod_generator`.
+  riverpodGen,
+
   /// Uses the `flutter_bloc` package.
   bloc,
+
+  /// Uses the `signals_flutter` package.
+  signals;
+
+  /// Parses a state management option name or alias case-insensitively.
+  ///
+  /// Accepts canonical enum names (`none`, `provider`, `riverpod`,
+  /// `riverpodGen`, `bloc`, `signals`) as well as kebab-case and snake_case
+  /// aliases (`riverpod-gen`, `riverpod_gen`).
+  ///
+  /// Throws a [FormatException] if [value] does not match any supported option.
+  static StateManagementOption parse(String value) {
+    return switch (value.trim().toLowerCase()) {
+      'none' => StateManagementOption.none,
+      'provider' => StateManagementOption.provider,
+      'riverpod' => StateManagementOption.riverpod,
+      'riverpodgen' ||
+      'riverpod-gen' ||
+      'riverpod_gen' => StateManagementOption.riverpodGen,
+      'bloc' => StateManagementOption.bloc,
+      'signals' => StateManagementOption.signals,
+      _ =>
+        throw FormatException(
+          'Unknown state management option "$value". '
+          'Allowed values: none, provider, riverpod, '
+          'riverpodGen (riverpod-gen, riverpod_gen), bloc, signals.',
+        ),
+    };
+  }
 }
 
 /// Defines the available routing options for the Flutter project.
@@ -23,13 +55,17 @@ enum RoutingOption {
   /// Uses the `go_router` package for declarative routing.
   goRouter,
 
+  /// Uses `go_router` with `go_router_builder` typed routes.
+  goRouterTyped,
+
   /// Uses the `auto_route` package with code generation.
   autoRoute;
 
   /// Parses a routing option name or alias case-insensitively.
   ///
-  /// Accepts canonical enum names (`none`, `goRouter`, `autoRoute`) as well as
-  /// kebab-case and snake_case aliases (`go-router`, `go_router`, `auto-route`,
+  /// Accepts canonical enum names (`none`, `goRouter`, `goRouterTyped`,
+  /// `autoRoute`) as well as kebab-case and snake_case aliases (`go-router`,
+  /// `go_router`, `go-router-typed`, `go_router_typed`, `auto-route`,
   /// `auto_route`).
   ///
   /// Throws a [FormatException] if [value] does not match any supported option.
@@ -37,11 +73,15 @@ enum RoutingOption {
     return switch (value.trim().toLowerCase()) {
       'none' => RoutingOption.none,
       'gorouter' || 'go-router' || 'go_router' => RoutingOption.goRouter,
+      'goroutertyped' ||
+      'go-router-typed' ||
+      'go_router_typed' => RoutingOption.goRouterTyped,
       'autoroute' || 'auto-route' || 'auto_route' => RoutingOption.autoRoute,
       _ =>
         throw FormatException(
           'Unknown routing option "$value". '
           'Allowed values: none, goRouter (go-router, go_router), '
+          'goRouterTyped (go-router-typed, go_router_typed), '
           'autoRoute (auto-route, auto_route).',
         ),
     };
@@ -67,8 +107,17 @@ class Config {
   /// Whether to include `flex_color_scheme` for theming.
   final bool useFlexColorScheme;
 
+  /// Whether to include `google_fonts` for typography theming.
+  final bool useGoogleFonts;
+
   /// Whether to create a `LocalStorageService` using `shared_preferences`.
   final bool createLocalStorageService;
+
+  /// Whether to create a `SecureStorageService` using `flutter_secure_storage`.
+  final bool createSecureStorageService;
+
+  /// Whether to create a Drift SQLite `AppDatabase` scaffold.
+  final bool useDrift;
 
   /// Whether to initialize `SizeUtils` for responsive design.
   final bool initializeSizeUtils;
@@ -112,7 +161,10 @@ class Config {
     required this.stateManagement,
     required this.routing,
     required this.useFlexColorScheme,
+    this.useGoogleFonts = false,
     required this.createLocalStorageService,
+    this.createSecureStorageService = false,
+    this.useDrift = false,
     required this.initializeSizeUtils,
     required this.initializeDotEnv,
     this.dryRun = false,
@@ -155,7 +207,10 @@ class Config {
     StateManagementOption? stateManagement,
     RoutingOption? routing,
     bool? useFlexColorScheme,
+    bool? useGoogleFonts,
     bool? createLocalStorageService,
+    bool? createSecureStorageService,
+    bool? useDrift,
     bool? initializeSizeUtils,
     bool? initializeDotEnv,
     bool? dryRun,
@@ -172,8 +227,12 @@ class Config {
       stateManagement: stateManagement ?? this.stateManagement,
       routing: routing ?? this.routing,
       useFlexColorScheme: useFlexColorScheme ?? this.useFlexColorScheme,
+      useGoogleFonts: useGoogleFonts ?? this.useGoogleFonts,
       createLocalStorageService:
           createLocalStorageService ?? this.createLocalStorageService,
+      createSecureStorageService:
+          createSecureStorageService ?? this.createSecureStorageService,
+      useDrift: useDrift ?? this.useDrift,
       initializeSizeUtils: initializeSizeUtils ?? this.initializeSizeUtils,
       initializeDotEnv: initializeDotEnv ?? this.initializeDotEnv,
       dryRun: dryRun ?? this.dryRun,
@@ -213,7 +272,10 @@ class Config {
         other.stateManagement == stateManagement &&
         other.routing == routing &&
         other.useFlexColorScheme == useFlexColorScheme &&
+        other.useGoogleFonts == useGoogleFonts &&
         other.createLocalStorageService == createLocalStorageService &&
+        other.createSecureStorageService == createSecureStorageService &&
+        other.useDrift == useDrift &&
         other.initializeSizeUtils == initializeSizeUtils &&
         other.initializeDotEnv == initializeDotEnv &&
         other.dryRun == dryRun &&
@@ -232,7 +294,10 @@ class Config {
     stateManagement,
     routing,
     useFlexColorScheme,
+    useGoogleFonts,
     createLocalStorageService,
+    createSecureStorageService,
+    useDrift,
     initializeSizeUtils,
     initializeDotEnv,
     dryRun,
@@ -259,7 +324,10 @@ class Config {
       'State Management: ${stateManagement.name}',
       'Routing: ${routing.name}',
       'Use FlexColorScheme: ${useFlexColorScheme ? "Yes" : "No"}',
+      'Use GoogleFonts: ${useGoogleFonts ? "Yes" : "No"}',
       'Create LocalStorageService: ${createLocalStorageService ? "Yes" : "No"}',
+      'Create SecureStorageService: ${createSecureStorageService ? "Yes" : "No"}',
+      'Use Drift: ${useDrift ? "Yes" : "No"}',
       'Initialize SizeUtils: ${initializeSizeUtils ? "Yes" : "No"}',
       'Initialize DotEnv: ${initializeDotEnv ? "Yes" : "No"}',
       'Dry Run: ${dryRun ? "Yes" : "No"}',

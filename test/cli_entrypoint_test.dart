@@ -155,6 +155,46 @@ void main() {
     });
 
     test(
+      '--dry-run -y with new libraries deduplicates build_runner and prints full plan',
+      () async {
+        final outDir = '${tempDir.path}/dry_run_new_libs';
+        final result = await runCli([
+          'new_libs_demo',
+          '-y',
+          '--dry-run',
+          '--output',
+          outDir,
+          '--state-management',
+          'riverpod-gen',
+          '--routing',
+          'go-router-typed',
+          '--google-fonts',
+          '--secure-storage',
+          '--drift',
+        ]);
+
+        expect(result.exitCode, equals(0));
+        final stdoutText = result.stdout.toString();
+        expect(stdoutText, contains('riverpodGen'));
+        expect(stdoutText, contains('goRouterTyped'));
+        expect(stdoutText, contains('GoogleFonts    : true'));
+        expect(stdoutText, contains('SecureStorage  : true'));
+        expect(stdoutText, contains('Drift          : true'));
+        expect(stdoutText, contains('riverpod_annotation'));
+        expect(stdoutText, contains('riverpod_generator'));
+        expect(stdoutText, contains('go_router_builder'));
+        expect(stdoutText, contains('google_fonts:^8.0.0'));
+        expect(stdoutText, contains('flutter_secure_storage'));
+        expect(stdoutText, contains('drift, drift_flutter'));
+        expect(stdoutText, contains('drift_dev'));
+        final buildRunnerCount =
+            RegExp(r'build_runner:\^2\.4\.0').allMatches(stdoutText).length;
+        expect(buildRunnerCount, equals(1));
+        expect(Directory(outDir).existsSync(), isFalse);
+      },
+    );
+
+    test(
       '--dry-run -y with all options exits 0, prints full plan, and creates no directory',
       () async {
         final outDir = '${tempDir.path}/dry_run_parent';

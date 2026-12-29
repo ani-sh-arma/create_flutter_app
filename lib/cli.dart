@@ -292,15 +292,28 @@ ArgParser buildArgParser() {
     ..addOption(
       'state-management',
       abbr: 's',
-      allowed: StateManagementOption.values.map((e) => e.name).toList(),
-      help: 'State management solution to use.',
+      allowed: const [
+        'none',
+        'provider',
+        'riverpod',
+        'riverpodGen',
+        'riverpod-gen',
+        'riverpod_gen',
+        'bloc',
+        'signals',
+      ],
+      help:
+          'State management solution to use '
+          '(none, provider, riverpod, riverpodGen/riverpod-gen/riverpod_gen, bloc, signals).',
     )
     ..addOption(
       'routing',
       abbr: 'r',
       help:
           'Routing solution to use, case-insensitive '
-          '(none, goRouter/go-router/go_router, autoRoute/auto-route/auto_route).',
+          '(none, goRouter/go-router/go_router, '
+          'goRouterTyped/go-router-typed/go_router_typed, '
+          'autoRoute/auto-route/auto_route).',
     )
     ..addFlag(
       'flex-color-scheme',
@@ -308,9 +321,24 @@ ArgParser buildArgParser() {
       help: 'Include flex_color_scheme for theming.',
     )
     ..addFlag(
+      'google-fonts',
+      defaultsTo: false,
+      help: 'Include google_fonts for typography theming.',
+    )
+    ..addFlag(
       'local-storage',
       defaultsTo: false,
       help: 'Generate a LocalStorageService using shared_preferences.',
+    )
+    ..addFlag(
+      'secure-storage',
+      defaultsTo: false,
+      help: 'Generate a SecureStorageService using flutter_secure_storage.',
+    )
+    ..addFlag(
+      'drift',
+      defaultsTo: false,
+      help: 'Generate a Drift SQLite AppDatabase scaffold.',
     )
     ..addFlag(
       'size-utils',
@@ -409,7 +437,10 @@ Future<Config> promptUserPreferences(
     if (args['state-management'] == null) '--state-management',
     if (args['routing'] == null) '--routing',
     if (!args.wasParsed('flex-color-scheme')) '--[no-]flex-color-scheme',
+    if (!args.wasParsed('google-fonts')) '--[no-]google-fonts',
     if (!args.wasParsed('local-storage')) '--[no-]local-storage',
+    if (!args.wasParsed('secure-storage')) '--[no-]secure-storage',
+    if (!args.wasParsed('drift')) '--[no-]drift',
     if (!args.wasParsed('size-utils')) '--[no-]size-utils',
     if (!args.wasParsed('dotenv')) '--[no-]dotenv',
   ];
@@ -436,7 +467,11 @@ Future<Config> promptUserPreferences(
   final StateManagementOption state;
   final rawState = args['state-management'] as String?;
   if (rawState != null) {
-    state = StateManagementOption.values.firstWhere((e) => e.name == rawState);
+    try {
+      state = StateManagementOption.parse(rawState);
+    } on FormatException catch (e) {
+      throw CliUsageException(e.message);
+    }
   } else if (useDefaults) {
     state = StateManagementOption.none;
   } else {
@@ -444,6 +479,14 @@ Future<Config> promptUserPreferences(
       'Choose state management:',
       StateManagementOption.values,
       label: (option) => option.name,
+      aliases:
+          (option) => switch (option) {
+            StateManagementOption.riverpodGen => const [
+              'riverpod-gen',
+              'riverpod_gen',
+            ],
+            _ => const [],
+          },
       defaultValue: StateManagementOption.none,
     );
   }
@@ -468,6 +511,10 @@ Future<Config> promptUserPreferences(
           (option) => switch (option) {
             RoutingOption.none => const [],
             RoutingOption.goRouter => const ['go-router', 'go_router'],
+            RoutingOption.goRouterTyped => const [
+              'go-router-typed',
+              'go_router_typed',
+            ],
             RoutingOption.autoRoute => const ['auto-route', 'auto_route'],
           },
       defaultValue: RoutingOption.none,
@@ -485,6 +532,16 @@ Future<Config> promptUserPreferences(
             defaultValue: false,
           );
 
+  final useGoogleFonts =
+      args.wasParsed('google-fonts')
+          ? args['google-fonts'] as bool
+          : useDefaults
+          ? false
+          : promptIO.askBool(
+            'Use google_fonts for typography theming?',
+            defaultValue: false,
+          );
+
   final createLocalStorageService =
       args.wasParsed('local-storage')
           ? args['local-storage'] as bool
@@ -492,6 +549,26 @@ Future<Config> promptUserPreferences(
           ? false
           : promptIO.askBool(
             'Create a LocalStorageService using shared_preferences?',
+            defaultValue: false,
+          );
+
+  final createSecureStorageService =
+      args.wasParsed('secure-storage')
+          ? args['secure-storage'] as bool
+          : useDefaults
+          ? false
+          : promptIO.askBool(
+            'Create a SecureStorageService using flutter_secure_storage?',
+            defaultValue: false,
+          );
+
+  final useDrift =
+      args.wasParsed('drift')
+          ? args['drift'] as bool
+          : useDefaults
+          ? false
+          : promptIO.askBool(
+            'Create a Drift SQLite AppDatabase scaffold?',
             defaultValue: false,
           );
 
@@ -520,7 +597,10 @@ Future<Config> promptUserPreferences(
     stateManagement: state,
     routing: routing,
     useFlexColorScheme: useFlexColorScheme,
+    useGoogleFonts: useGoogleFonts,
     createLocalStorageService: createLocalStorageService,
+    createSecureStorageService: createSecureStorageService,
+    useDrift: useDrift,
     initializeSizeUtils: initializeSizeUtils,
     initializeDotEnv: initializeDotEnv,
     dryRun: args['dry-run'] as bool,

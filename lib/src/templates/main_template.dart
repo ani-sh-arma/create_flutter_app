@@ -16,21 +16,25 @@ String buildMainDart(Config config) {
       packageImports.add('package:provider/provider.dart');
       relativeImports.add('providers/counter_provider.dart');
     case StateManagementOption.riverpod:
+    case StateManagementOption.riverpodGen:
       packageImports.add('package:flutter_riverpod/flutter_riverpod.dart');
     case StateManagementOption.bloc:
       packageImports.add('package:flutter_bloc/flutter_bloc.dart');
       relativeImports.add('cubits/counter_cubit.dart');
+    case StateManagementOption.signals:
+      break;
   }
 
   switch (config.routing) {
     case RoutingOption.none:
       relativeImports.add('home_page.dart');
     case RoutingOption.goRouter:
+    case RoutingOption.goRouterTyped:
     case RoutingOption.autoRoute:
       relativeImports.add('router/router.dart');
   }
 
-  if (config.useFlexColorScheme) {
+  if (config.useFlexColorScheme || config.useGoogleFonts) {
     relativeImports.add('constants/theme.dart');
   }
   if (config.createLocalStorageService) {
@@ -83,13 +87,16 @@ String buildMainDart(Config config) {
   buffer.writeln('  @override');
   buffer.writeln('  Widget build(BuildContext context) {');
 
-  final hasWrapper = config.stateManagement != StateManagementOption.none;
+  final hasWrapper =
+      config.stateManagement != StateManagementOption.none &&
+      config.stateManagement != StateManagementOption.signals;
   final appIndent = hasWrapper ? '      ' : '    ';
   final propIndent = '$appIndent  ';
   final materialApp = _buildMaterialApp(config, appIndent, propIndent);
 
   switch (config.stateManagement) {
     case StateManagementOption.none:
+    case StateManagementOption.signals:
       buffer.writeln('    return $materialApp;');
     case StateManagementOption.provider:
       buffer.writeln('    return MultiProvider(');
@@ -102,6 +109,7 @@ String buildMainDart(Config config) {
       buffer.writeln('      child: $materialApp,');
       buffer.writeln('    );');
     case StateManagementOption.riverpod:
+    case StateManagementOption.riverpodGen:
       buffer.writeln('    return ProviderScope(');
       buffer.writeln('      child: $materialApp,');
       buffer.writeln('    );');
@@ -131,7 +139,7 @@ String _buildMaterialApp(Config config, String appIndent, String propIndent) {
     "${propIndent}title: '${config.projectName}',",
   ];
 
-  if (config.useFlexColorScheme) {
+  if (config.useFlexColorScheme || config.useGoogleFonts) {
     lines.add('${propIndent}theme: AppTheme.light,');
     lines.add('${propIndent}darkTheme: AppTheme.dark,');
   }
@@ -140,6 +148,7 @@ String _buildMaterialApp(Config config, String appIndent, String propIndent) {
     case RoutingOption.none:
       lines.add('${propIndent}home: const HomePage(),');
     case RoutingOption.goRouter:
+    case RoutingOption.goRouterTyped:
       lines.add('${propIndent}routerConfig: appRouter,');
     case RoutingOption.autoRoute:
       lines.add('${propIndent}routerConfig: appRouter.config(),');

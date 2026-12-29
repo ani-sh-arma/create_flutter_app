@@ -10,7 +10,10 @@ void main() {
     StateManagementOption state = StateManagementOption.none,
     RoutingOption routing = RoutingOption.none,
     bool flex = false,
+    bool googleFonts = false,
     bool storage = false,
+    bool secureStorage = false,
+    bool drift = false,
     bool sizeUtils = false,
     bool dotEnv = false,
   }) {
@@ -19,7 +22,10 @@ void main() {
       stateManagement: state,
       routing: routing,
       useFlexColorScheme: flex,
+      useGoogleFonts: googleFonts,
       createLocalStorageService: storage,
+      createSecureStorageService: secureStorage,
+      useDrift: drift,
       initializeSizeUtils: sizeUtils,
       initializeDotEnv: dotEnv,
     );
@@ -69,6 +75,65 @@ void main() {
     );
 
     test(
+      'deduplicates build_runner across riverpodGen, goRouterTyped, autoRoute, and drift',
+      () {
+        final combo1 = buildScaffoldPlan(
+          makeConfig(
+            state: StateManagementOption.riverpodGen,
+            routing: RoutingOption.goRouterTyped,
+            drift: true,
+          ),
+        );
+        expect(
+          combo1.devDependencies.where((d) => d.startsWith('build_runner')),
+          hasLength(1),
+        );
+        expect(
+          combo1.devDependencies,
+          equals([
+            'riverpod_generator',
+            'build_runner:^2.4.0',
+            'go_router_builder',
+            'drift_dev',
+          ]),
+        );
+        expect(
+          combo1.runtimeDependencies,
+          equals([
+            'flutter_riverpod',
+            'riverpod_annotation',
+            'go_router',
+            'drift',
+            'drift_flutter',
+          ]),
+        );
+        expect(combo1.runsBuildRunner, isTrue);
+
+        final combo2 = buildScaffoldPlan(
+          makeConfig(
+            state: StateManagementOption.riverpodGen,
+            routing: RoutingOption.autoRoute,
+            drift: true,
+          ),
+        );
+        expect(
+          combo2.devDependencies.where((d) => d.startsWith('build_runner')),
+          hasLength(1),
+        );
+        expect(
+          combo2.devDependencies,
+          equals([
+            'riverpod_generator',
+            'build_runner:^2.4.0',
+            'auto_route_generator',
+            'drift_dev',
+          ]),
+        );
+        expect(combo2.runsBuildRunner, isTrue);
+      },
+    );
+
+    test(
       'places .gitkeep only in standard directories without generated files',
       () {
         final minimalPlan = buildScaffoldPlan(makeConfig());
@@ -110,20 +175,29 @@ void main() {
       for (final state in StateManagementOption.values) {
         for (final routing in RoutingOption.values) {
           for (final flex in const [false, true]) {
-            for (final storage in const [false, true]) {
-              for (final sizeUtils in const [false, true]) {
-                for (final dotEnv in const [false, true]) {
-                  configs.add(
-                    makeConfig(
-                      projectName: 'alpha_app',
-                      state: state,
-                      routing: routing,
-                      flex: flex,
-                      storage: storage,
-                      sizeUtils: sizeUtils,
-                      dotEnv: dotEnv,
-                    ),
-                  );
+            for (final googleFonts in const [false, true]) {
+              for (final storage in const [false, true]) {
+                for (final secureStorage in const [false, true]) {
+                  for (final drift in const [false, true]) {
+                    for (final sizeUtils in const [false, true]) {
+                      for (final dotEnv in const [false, true]) {
+                        configs.add(
+                          makeConfig(
+                            projectName: 'alpha_app',
+                            state: state,
+                            routing: routing,
+                            flex: flex,
+                            googleFonts: googleFonts,
+                            storage: storage,
+                            secureStorage: secureStorage,
+                            drift: drift,
+                            sizeUtils: sizeUtils,
+                            dotEnv: dotEnv,
+                          ),
+                        );
+                      }
+                    }
+                  }
                 }
               }
             }
@@ -140,14 +214,19 @@ void main() {
         'test/widget_test.dart',
         'lib/constants/colors.dart',
         'lib/constants/assets.dart',
-        if (config.useFlexColorScheme) 'lib/constants/theme.dart',
+        if (config.useFlexColorScheme || config.useGoogleFonts)
+          'lib/constants/theme.dart',
         if (config.stateManagement == StateManagementOption.provider)
           'lib/providers/counter_provider.dart',
-        if (config.stateManagement == StateManagementOption.riverpod)
+        if (config.stateManagement == StateManagementOption.riverpod ||
+            config.stateManagement == StateManagementOption.riverpodGen)
           'lib/providers/counter_notifier.dart',
         if (config.stateManagement == StateManagementOption.bloc)
           'lib/cubits/counter_cubit.dart',
-        if (config.routing == RoutingOption.goRouter) ...[
+        if (config.stateManagement == StateManagementOption.signals)
+          'lib/signals/counter_signal.dart',
+        if (config.routing == RoutingOption.goRouter ||
+            config.routing == RoutingOption.goRouterTyped) ...[
           'lib/router/router.dart',
           'lib/router/routes.dart',
         ],
@@ -155,6 +234,9 @@ void main() {
         if (config.initializeSizeUtils) 'lib/utils/size_utils.dart',
         if (config.createLocalStorageService)
           'lib/services/local_storage_service.dart',
+        if (config.createSecureStorageService)
+          'lib/services/secure_storage_service.dart',
+        if (config.useDrift) 'lib/database/app_database.dart',
         if (config.initializeDotEnv) ...['.env', '.env.example'],
       ];
     }
@@ -165,22 +247,47 @@ void main() {
           'provider:^6.1.0',
         if (config.stateManagement == StateManagementOption.riverpod)
           'flutter_riverpod',
+        if (config.stateManagement == StateManagementOption.riverpodGen) ...[
+          'flutter_riverpod',
+          'riverpod_annotation',
+        ],
         if (config.stateManagement == StateManagementOption.bloc)
           'flutter_bloc',
-        if (config.routing == RoutingOption.goRouter) 'go_router',
+        if (config.stateManagement == StateManagementOption.signals)
+          'signals_flutter',
+        if (config.routing == RoutingOption.goRouter ||
+            config.routing == RoutingOption.goRouterTyped)
+          'go_router',
         if (config.routing == RoutingOption.autoRoute) 'auto_route',
         if (config.useFlexColorScheme) 'flex_color_scheme:^8.2.0',
+        if (config.useGoogleFonts) 'google_fonts:^8.0.0',
         if (config.createLocalStorageService) 'shared_preferences:^2.3.0',
+        if (config.createSecureStorageService) 'flutter_secure_storage',
+        if (config.useDrift) ...['drift', 'drift_flutter'],
         if (config.initializeDotEnv) 'flutter_dotenv',
       ];
     }
 
     List<String> expectedDevDeps(Config config) {
-      return [
+      final raw = [
+        if (config.stateManagement == StateManagementOption.riverpodGen) ...[
+          'riverpod_generator',
+          'build_runner:^2.4.0',
+        ],
+        if (config.routing == RoutingOption.goRouterTyped) ...[
+          'go_router_builder',
+          'build_runner:^2.4.0',
+        ],
         if (config.routing == RoutingOption.autoRoute) ...[
           'auto_route_generator',
           'build_runner:^2.4.0',
         ],
+        if (config.useDrift) ...['drift_dev', 'build_runner:^2.4.0'],
+      ];
+      final seen = <String>{};
+      return [
+        for (final dep in raw)
+          if (seen.add(dep)) dep,
       ];
     }
 
@@ -230,15 +337,18 @@ void main() {
       );
     }
 
-    test('enumerates all 192 combinations with exact plans and valid files', () {
+    test('enumerates all 3072 combinations with exact plans and valid files', () {
       final combos = allCombinations();
-      expect(combos, hasLength(192));
+      expect(combos, hasLength(3072));
 
       for (final config in combos) {
         final state = config.stateManagement;
         final routing = config.routing;
         final flex = config.useFlexColorScheme;
+        final googleFonts = config.useGoogleFonts;
         final storage = config.createLocalStorageService;
+        final secureStorage = config.createSecureStorageService;
+        final drift = config.useDrift;
         final sizeUtils = config.initializeSizeUtils;
         final dotEnv = config.initializeDotEnv;
 
@@ -255,7 +365,7 @@ void main() {
           equals([
             'lib/features',
             'lib/models',
-            if (!storage) 'lib/services',
+            if (!storage && !secureStorage) 'lib/services',
             if (!sizeUtils) 'lib/utils',
           ]),
           reason: 'Unexpected emptyDirectoriesForGitkeep for:\n$config',
@@ -272,7 +382,12 @@ void main() {
         );
         expect(
           plan.runsBuildRunner,
-          equals(routing == RoutingOption.autoRoute),
+          equals(
+            routing == RoutingOption.autoRoute ||
+                routing == RoutingOption.goRouterTyped ||
+                state == StateManagementOption.riverpodGen ||
+                drift,
+          ),
           reason: 'Unexpected runsBuildRunner for:\n$config',
         );
         expect(
@@ -329,6 +444,26 @@ void main() {
             expect(mainDart, contains('MaterialApp.router('));
             expect(mainDart, contains('routerConfig: appRouter,'));
             expect(homeDart, isNot(contains('@RoutePage()')));
+            final routerDart = plan.filesToWrite['lib/router/router.dart']!;
+            expect(routerDart, contains('GoRouter createAppRouter()'));
+            expect(
+              routerDart,
+              contains('final appRouter = createAppRouter();'),
+            );
+          case RoutingOption.goRouterTyped:
+            expect(mainDart, contains('MaterialApp.router('));
+            expect(mainDart, contains('routerConfig: appRouter,'));
+            expect(homeDart, isNot(contains('@RoutePage()')));
+            final routerDart = plan.filesToWrite['lib/router/router.dart']!;
+            expect(routerDart, contains('routes: \$appRoutes,'));
+            expect(routerDart, contains('const HomeRoute().location'));
+            final routesDart = plan.filesToWrite['lib/router/routes.dart']!;
+            expect(routesDart, contains("part 'routes.g.dart';"));
+            expect(routesDart, contains("@TypedGoRoute<HomeRoute>(path: '/')"));
+            expect(
+              routesDart,
+              contains('class HomeRoute extends GoRouteData with \$HomeRoute'),
+            );
           case RoutingOption.autoRoute:
             expect(mainDart, contains('MaterialApp.router('));
             expect(mainDart, contains('routerConfig: appRouter.config(),'));
@@ -349,11 +484,6 @@ void main() {
               routerDart,
               contains('final appRouter = createAppRouter();'),
             );
-        }
-        if (routing == RoutingOption.goRouter) {
-          final routerDart = plan.filesToWrite['lib/router/router.dart']!;
-          expect(routerDart, contains('GoRouter createAppRouter()'));
-          expect(routerDart, contains('final appRouter = createAppRouter();'));
         }
 
         // State management preserved even when combined with autoRoute.
@@ -388,9 +518,39 @@ void main() {
               plan.filesToWrite['lib/providers/counter_notifier.dart'],
               isNot(contains('StateProvider')),
             );
+          case StateManagementOption.riverpodGen:
+            expect(mainDart, contains('ProviderScope('));
+            expect(homeDart, contains('class HomePage extends ConsumerWidget'));
+            final notifierDart =
+                plan.filesToWrite['lib/providers/counter_notifier.dart']!;
+            expect(notifierDart, contains("part 'counter_notifier.g.dart';"));
+            expect(notifierDart, contains('@riverpod'));
+            expect(notifierDart, contains('class Counter extends _\$Counter'));
           case StateManagementOption.bloc:
             expect(mainDart, contains('MultiBlocProvider('));
             expect(homeDart, contains('BlocBuilder<CounterCubit, int>'));
+          case StateManagementOption.signals:
+            expect(mainDart, isNot(contains('ProviderScope(')));
+            expect(mainDart, isNot(contains('MultiProvider(')));
+            expect(mainDart, isNot(contains('MultiBlocProvider(')));
+            expect(homeDart, contains('SignalBuilder('));
+            expect(homeDart, contains('counterSignal.value'));
+            expect(homeDart, contains('onPressed: incrementCounter'));
+            expect(testDart, contains('setUp(resetCounter);'));
+            expect(
+              testDart,
+              contains(
+                "import 'package:alpha_app/signals/counter_signal.dart';",
+              ),
+            );
+            final signalDart =
+                plan.filesToWrite['lib/signals/counter_signal.dart']!;
+            expect(
+              signalDart,
+              contains('final counterSignal = signal<int>(0);'),
+            );
+            expect(signalDart, contains('void incrementCounter()'));
+            expect(signalDart, contains('void resetCounter()'));
         }
 
         if (state != StateManagementOption.none) {
@@ -410,12 +570,43 @@ void main() {
         }
 
         // Theme.
-        if (flex) {
+        if (flex || googleFonts) {
           expect(mainDart, contains('theme: AppTheme.light,'));
           expect(mainDart, contains('darkTheme: AppTheme.dark,'));
           final themeDart = plan.filesToWrite['lib/constants/theme.dart']!;
           expect(themeDart, contains('static final ThemeData light'));
           expect(themeDart, contains('static final ThemeData dark'));
+          if (flex && googleFonts) {
+            expect(themeDart, contains('FlexThemeData.light('));
+            expect(themeDart, contains('FlexThemeData.dark('));
+            expect(
+              themeDart,
+              contains('fontFamily: GoogleFonts.inter().fontFamily,'),
+            );
+          } else if (flex) {
+            expect(themeDart, contains('FlexThemeData.light('));
+            expect(themeDart, isNot(contains('google_fonts')));
+          } else {
+            expect(themeDart, contains('ColorScheme.fromSeed('));
+            expect(
+              themeDart,
+              contains('GoogleFonts.interTextTheme(base.textTheme)'),
+            );
+            expect(themeDart, isNot(contains('FlexThemeData')));
+          }
+        }
+
+        if (googleFonts) {
+          expect(
+            testDart,
+            contains("import 'package:google_fonts/google_fonts.dart';"),
+          );
+          expect(
+            testDart,
+            contains('GoogleFonts.config.allowRuntimeFetching = false;'),
+          );
+        } else {
+          expect(testDart, isNot(contains('google_fonts')));
         }
 
         // SizeUtils.
@@ -457,6 +648,49 @@ void main() {
           expect(storageDart, contains('getStringList'));
         }
 
+        // SecureStorageService.
+        if (secureStorage) {
+          final secureDart =
+              plan.filesToWrite['lib/services/secure_storage_service.dart']!;
+          expect(
+            secureDart,
+            contains(
+              'static FlutterSecureStorage _storage = const FlutterSecureStorage();',
+            ),
+          );
+          expect(
+            secureDart,
+            contains('static void initWith(FlutterSecureStorage storage)'),
+          );
+          expect(secureDart, contains('static void resetForTesting()'));
+          expect(
+            secureDart,
+            contains('static Future<String?> read(String key)'),
+          );
+          expect(
+            secureDart,
+            contains('static Future<void> write(String key, String value)'),
+          );
+          expect(
+            secureDart,
+            contains('static Future<void> delete(String key)'),
+          );
+          expect(secureDart, contains('static Future<void> deleteAll()'));
+          expect(
+            secureDart,
+            contains('static Future<bool> containsKey(String key)'),
+          );
+        }
+
+        // Drift.
+        if (drift) {
+          final dbDart = plan.filesToWrite['lib/database/app_database.dart']!;
+          expect(dbDart, contains("part 'app_database.g.dart';"));
+          expect(dbDart, contains('@DriftDatabase(tables: [TodoItems])'));
+          expect(dbDart, contains('class AppDatabase extends _\$AppDatabase'));
+          expect(dbDart, contains("driftDatabase(name: 'alpha_app_db')"));
+        }
+
         // DotEnv.
         if (dotEnv) {
           final envContent = plan.filesToWrite['.env']!;
@@ -471,13 +705,13 @@ void main() {
     });
 
     test(
-      'every generated .dart file across all 192 combinations passes dart format syntax check',
+      'every unique generated .dart file across all 3072 combinations passes dart format syntax check',
       () async {
         final combos = allCombinations();
-        expect(combos, hasLength(192));
+        expect(combos, hasLength(3072));
 
         final tempDir = await Directory.systemTemp.createTemp(
-          'cfa_matrix_192_',
+          'cfa_matrix_3072_',
         );
         addTearDown(() async {
           if (await tempDir.exists()) {
@@ -485,18 +719,23 @@ void main() {
           }
         });
 
-        for (var i = 0; i < combos.length; i++) {
-          final comboDir =
-              '${tempDir.path}/combo_${i.toString().padLeft(3, '0')}';
-          final plan = buildScaffoldPlan(combos[i]);
+        final seenContents = <String>{};
+        var fileIndex = 0;
+        for (final combo in combos) {
+          final plan = buildScaffoldPlan(combo);
           for (final entry in plan.filesToWrite.entries) {
             if (!entry.key.endsWith('.dart')) continue;
-            final file = File('$comboDir/${entry.key}');
+            final key = '${entry.key}\u0000${entry.value}';
+            if (!seenContents.add(key)) continue;
+            final file = File(
+              '${tempDir.path}/u_${(fileIndex++).toString().padLeft(4, '0')}/${entry.key}',
+            );
             await file.parent.create(recursive: true);
             await file.writeAsString(entry.value);
           }
         }
 
+        expect(fileIndex, greaterThan(0));
         final result = await Process.run(Platform.resolvedExecutable, [
           'format',
           '--output=none',

@@ -30,11 +30,31 @@ abstract final class PackageVersions {
   /// `flutter_riverpod` runtime dependency.
   static const PackageSpec flutterRiverpod = PackageSpec('flutter_riverpod');
 
+  /// `riverpod_annotation` runtime dependency.
+  static const PackageSpec riverpodAnnotation = PackageSpec(
+    'riverpod_annotation',
+  );
+
+  /// `riverpod_generator` dev dependency.
+  static const PackageSpec riverpodGenerator = PackageSpec(
+    'riverpod_generator',
+    isDev: true,
+  );
+
   /// `flutter_bloc` runtime dependency.
   static const PackageSpec flutterBloc = PackageSpec('flutter_bloc');
 
+  /// `signals_flutter` runtime dependency.
+  static const PackageSpec signalsFlutter = PackageSpec('signals_flutter');
+
   /// `go_router` runtime dependency.
   static const PackageSpec goRouter = PackageSpec('go_router');
+
+  /// `go_router_builder` dev dependency.
+  static const PackageSpec goRouterBuilder = PackageSpec(
+    'go_router_builder',
+    isDev: true,
+  );
 
   /// `auto_route` runtime dependency.
   static const PackageSpec autoRoute = PackageSpec('auto_route');
@@ -60,11 +80,32 @@ abstract final class PackageVersions {
     constraint: '^8.2.0',
   );
 
+  /// `google_fonts` pinned to v8 (`^8.0.0`) so generated apps use
+  /// `package:flutter/material.dart` rather than v9.0.0 (`package:material_ui`).
+  static const PackageSpec googleFonts = PackageSpec(
+    'google_fonts',
+    constraint: '^8.0.0',
+  );
+
   /// `shared_preferences` runtime dependency.
   static const PackageSpec sharedPreferences = PackageSpec(
     'shared_preferences',
     constraint: '^2.3.0',
   );
+
+  /// `flutter_secure_storage` runtime dependency.
+  static const PackageSpec flutterSecureStorage = PackageSpec(
+    'flutter_secure_storage',
+  );
+
+  /// `drift` runtime dependency.
+  static const PackageSpec drift = PackageSpec('drift');
+
+  /// `drift_flutter` runtime dependency.
+  static const PackageSpec driftFlutter = PackageSpec('drift_flutter');
+
+  /// `drift_dev` dev dependency.
+  static const PackageSpec driftDev = PackageSpec('drift_dev', isDev: true);
 
   /// `flutter_dotenv` runtime dependency.
   static const PackageSpec flutterDotEnv = PackageSpec('flutter_dotenv');
@@ -79,7 +120,8 @@ const List<String> standardProjectDirectories = [
   'lib/constants',
 ];
 
-/// Returns all [PackageSpec]s (runtime and dev) selected by [config].
+/// Returns all [PackageSpec]s (runtime and dev) selected by [config],
+/// deduplicated by [PackageSpec.name] while preserving insertion order.
 List<PackageSpec> selectedPackageSpecs(Config config) {
   final specs = <PackageSpec>[];
 
@@ -90,8 +132,15 @@ List<PackageSpec> selectedPackageSpecs(Config config) {
       specs.add(PackageVersions.provider);
     case StateManagementOption.riverpod:
       specs.add(PackageVersions.flutterRiverpod);
+    case StateManagementOption.riverpodGen:
+      specs.add(PackageVersions.flutterRiverpod);
+      specs.add(PackageVersions.riverpodAnnotation);
+      specs.add(PackageVersions.riverpodGenerator);
+      specs.add(PackageVersions.buildRunner);
     case StateManagementOption.bloc:
       specs.add(PackageVersions.flutterBloc);
+    case StateManagementOption.signals:
+      specs.add(PackageVersions.signalsFlutter);
   }
 
   switch (config.routing) {
@@ -99,6 +148,10 @@ List<PackageSpec> selectedPackageSpecs(Config config) {
       break;
     case RoutingOption.goRouter:
       specs.add(PackageVersions.goRouter);
+    case RoutingOption.goRouterTyped:
+      specs.add(PackageVersions.goRouter);
+      specs.add(PackageVersions.goRouterBuilder);
+      specs.add(PackageVersions.buildRunner);
     case RoutingOption.autoRoute:
       specs.add(PackageVersions.autoRoute);
       specs.add(PackageVersions.autoRouteGenerator);
@@ -108,14 +161,30 @@ List<PackageSpec> selectedPackageSpecs(Config config) {
   if (config.useFlexColorScheme) {
     specs.add(PackageVersions.flexColorScheme);
   }
+  if (config.useGoogleFonts) {
+    specs.add(PackageVersions.googleFonts);
+  }
   if (config.createLocalStorageService) {
     specs.add(PackageVersions.sharedPreferences);
+  }
+  if (config.createSecureStorageService) {
+    specs.add(PackageVersions.flutterSecureStorage);
+  }
+  if (config.useDrift) {
+    specs.add(PackageVersions.drift);
+    specs.add(PackageVersions.driftFlutter);
+    specs.add(PackageVersions.driftDev);
+    specs.add(PackageVersions.buildRunner);
   }
   if (config.initializeDotEnv) {
     specs.add(PackageVersions.flutterDotEnv);
   }
 
-  return specs;
+  final seen = <String>{};
+  return [
+    for (final spec in specs)
+      if (seen.add(spec.name)) spec,
+  ];
 }
 
 /// Returns all bare package names (runtime and dev) selected by [config].
@@ -182,8 +251,8 @@ ScaffoldPlan buildScaffoldPlan(Config config) {
     'lib/constants/assets.dart': Templates.assetsContent,
   };
 
-  if (config.useFlexColorScheme) {
-    filesToWrite['lib/constants/theme.dart'] = Templates.appThemeContent;
+  if (config.useFlexColorScheme || config.useGoogleFonts) {
+    filesToWrite['lib/constants/theme.dart'] = buildThemeDart(config);
   }
 
   switch (config.stateManagement) {
@@ -195,9 +264,15 @@ ScaffoldPlan buildScaffoldPlan(Config config) {
     case StateManagementOption.riverpod:
       filesToWrite['lib/providers/counter_notifier.dart'] =
           StateManagementTemplates.counterNotifierContent;
+    case StateManagementOption.riverpodGen:
+      filesToWrite['lib/providers/counter_notifier.dart'] =
+          StateManagementTemplates.counterNotifierGenContent;
     case StateManagementOption.bloc:
       filesToWrite['lib/cubits/counter_cubit.dart'] =
           StateManagementTemplates.counterCubitContent;
+    case StateManagementOption.signals:
+      filesToWrite['lib/signals/counter_signal.dart'] =
+          StateManagementTemplates.counterSignalContent;
   }
 
   switch (config.routing) {
@@ -206,6 +281,10 @@ ScaffoldPlan buildScaffoldPlan(Config config) {
     case RoutingOption.goRouter:
       filesToWrite['lib/router/router.dart'] = Templates.goRouterContent;
       filesToWrite['lib/router/routes.dart'] = Templates.routeNames;
+    case RoutingOption.goRouterTyped:
+      filesToWrite['lib/router/router.dart'] = Templates.goRouterTypedContent;
+      filesToWrite['lib/router/routes.dart'] =
+          Templates.goRouterTypedRoutesContent;
     case RoutingOption.autoRoute:
       filesToWrite['lib/router/router.dart'] = Templates.autoRouterContent;
   }
@@ -217,6 +296,17 @@ ScaffoldPlan buildScaffoldPlan(Config config) {
   if (config.createLocalStorageService) {
     filesToWrite['lib/services/local_storage_service.dart'] =
         Templates.localStorageServiceContent;
+  }
+
+  if (config.createSecureStorageService) {
+    filesToWrite['lib/services/secure_storage_service.dart'] =
+        Templates.secureStorageServiceContent;
+  }
+
+  if (config.useDrift) {
+    filesToWrite['lib/database/app_database.dart'] = buildAppDatabaseDart(
+      config,
+    );
   }
 
   final filesToModify = <String>[];
@@ -231,10 +321,16 @@ ScaffoldPlan buildScaffoldPlan(Config config) {
       if (!filesToWrite.keys.any((path) => path.startsWith('$dir/'))) dir,
   ];
 
+  final runsBuildRunner =
+      config.routing == RoutingOption.autoRoute ||
+      config.routing == RoutingOption.goRouterTyped ||
+      config.stateManagement == StateManagementOption.riverpodGen ||
+      config.useDrift;
+
   return ScaffoldPlan(
     runtimeDependencies: runtimeDependencies,
     devDependencies: devDependencies,
-    runsBuildRunner: config.routing == RoutingOption.autoRoute,
+    runsBuildRunner: runsBuildRunner,
     filesToWrite: filesToWrite,
     filesToModify: filesToModify,
     standardDirectories: standardProjectDirectories,

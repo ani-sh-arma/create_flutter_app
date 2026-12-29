@@ -153,6 +153,9 @@ void main() {
         expect(stdoutText, isNot(contains('[INFO]')));
         expect(stdoutText, contains('Organization   : com.example'));
         expect(stdoutText, contains('flex_color_scheme:^8.2.0'));
+        expect(stdoutText, contains('GoogleFonts    : false'));
+        expect(stdoutText, contains('SecureStorage  : false'));
+        expect(stdoutText, contains('Drift          : false'));
         expect(stdoutText, contains('build_runner:^2.4.0'));
         expect(
           stdoutText,
@@ -294,6 +297,12 @@ void main() {
         expect(out.toString(), contains('Next steps:'));
         expect(out.toString(), contains('cd $expectedPath'));
         expect(out.toString(), contains('flutter run'));
+        expect(
+          out.toString(),
+          contains(
+            'After modifying annotated routes, providers, or database tables, re-run: dart run build_runner build --delete-conflicting-outputs',
+          ),
+        );
       },
     );
 

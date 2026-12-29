@@ -37,6 +37,26 @@ final counterProvider = NotifierProvider<CounterNotifier, int>(
 );
 ''';
 
+  /// Template for `lib/providers/counter_notifier.dart` when using Riverpod
+  /// code generation (`riverpod_annotation` / `riverpod_generator`).
+  static const String counterNotifierGenContent = '''
+import 'package:riverpod_annotation/riverpod_annotation.dart';
+
+part 'counter_notifier.g.dart';
+
+/// A simple counter implemented with `@riverpod` code generation.
+///
+/// Run `dart run build_runner build --delete-conflicting-outputs` after
+/// modifying annotated providers.
+@riverpod
+class Counter extends _\$Counter {
+  @override
+  int build() => 0;
+
+  void increment() => state++;
+}
+''';
+
   /// Template for `lib/cubits/counter_cubit.dart` when using BLoC / Cubit.
   static const String counterCubitContent = '''
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -46,5 +66,19 @@ class CounterCubit extends Cubit<int> {
 
   void increment() => emit(state + 1);
 }
+''';
+
+  /// Template for `lib/signals/counter_signal.dart` when using `signals_flutter`.
+  static const String counterSignalContent = '''
+import 'package:signals_flutter/signals_flutter.dart';
+
+/// Reactive counter state backed by `signals_flutter`.
+final counterSignal = signal<int>(0);
+
+/// Increments [counterSignal] by 1.
+void incrementCounter() => counterSignal.value++;
+
+/// Resets [counterSignal] to 0 (useful in tests).
+void resetCounter() => counterSignal.value = 0;
 ''';
 }
