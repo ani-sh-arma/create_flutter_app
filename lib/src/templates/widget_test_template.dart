@@ -3,10 +3,13 @@ import 'package:create_flutter_app/config.dart';
 /// Builds a passing `test/widget_test.dart` matching [config].
 String buildWidgetTestDart(Config config) {
   final isCounter = config.stateManagement != StateManagementOption.none;
+  final isSignals = config.stateManagement == StateManagementOption.signals;
   final imports = <String>[
     if (isCounter) 'package:flutter/material.dart',
     'package:flutter_test/flutter_test.dart',
+    if (config.useGoogleFonts) 'package:google_fonts/google_fonts.dart',
     'package:${config.projectName}/main.dart',
+    if (isSignals) 'package:${config.projectName}/signals/counter_signal.dart',
   ]..sort();
 
   final buffer = StringBuffer();
@@ -15,6 +18,18 @@ String buildWidgetTestDart(Config config) {
   }
   buffer.writeln();
   buffer.writeln('void main() {');
+
+  if (config.useGoogleFonts) {
+    buffer.writeln('  setUpAll(() {');
+    buffer.writeln('    GoogleFonts.config.allowRuntimeFetching = false;');
+    buffer.writeln('  });');
+    buffer.writeln();
+  }
+
+  if (isSignals) {
+    buffer.writeln('  setUp(resetCounter);');
+    buffer.writeln();
+  }
 
   if (isCounter) {
     buffer.writeln(

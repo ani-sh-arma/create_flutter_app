@@ -10,6 +10,7 @@ import 'package:create_flutter_app/src/scaffold_plan.dart';
 import 'package:create_flutter_app/src/spinner.dart';
 
 const _defaultCommandTimeout = Duration(minutes: 5);
+const _defaultBuildRunnerTimeout = Duration(minutes: 10);
 const _defaultFormatTimeout = Duration(minutes: 2);
 
 /// Scaffolds a new Flutter project based on the provided [config].
@@ -132,6 +133,7 @@ Future<void> scaffoldProject(
     }
 
     final defaultTimeout = commandTimeout ?? _defaultCommandTimeout;
+    final buildRunnerTimeout = commandTimeout ?? _defaultBuildRunnerTimeout;
     final formatTimeout = commandTimeout ?? _defaultFormatTimeout;
 
     step++;
@@ -193,7 +195,7 @@ Future<void> scaffoldProject(
         workingDirectory: projectDir.path,
         errorTitle: 'Running build_runner failed',
         logger: log,
-        timeout: defaultTimeout,
+        timeout: buildRunnerTimeout,
       );
       buildRunnerSpinner.succeed('[$step/$totalSteps] Ran build_runner');
       activeSpinner = null;
@@ -261,7 +263,10 @@ void _printDryRunSummary(Config config, ScaffoldPlan plan, Logger log) {
   log.plain('State mgmt     : ${config.stateManagement.name}');
   log.plain('Routing        : ${config.routing.name}');
   log.plain('FlexColorScheme: ${config.useFlexColorScheme}');
+  log.plain('GoogleFonts    : ${config.useGoogleFonts}');
   log.plain('LocalStorage   : ${config.createLocalStorageService}');
+  log.plain('SecureStorage  : ${config.createSecureStorageService}');
+  log.plain('Drift          : ${config.useDrift}');
   log.plain('SizeUtils      : ${config.initializeSizeUtils}');
   log.plain('DotEnv         : ${config.initializeDotEnv}');
 
@@ -490,7 +495,7 @@ void _printNextSteps(Config config, ScaffoldPlan plan, Logger log) {
   }
   if (plan.runsBuildRunner) {
     log.plain(
-      '  # After editing routes, re-run: dart run build_runner build --delete-conflicting-outputs',
+      '  # After modifying annotated routes, providers, or database tables, re-run: dart run build_runner build --delete-conflicting-outputs',
     );
   }
 }

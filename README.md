@@ -9,10 +9,10 @@ A simple CLI tool to scaffold Flutter projects with custom setups. Inspired by `
 - Interactive prompts to configure your Flutter project
 - Non-interactive mode via CLI flags (with `--defaults` / `-y` for partial flag usage)
 - Dry-run mode to preview dependencies, generated files, and modified files without touching the file system
-- State management scaffolding: Provider, Riverpod (`NotifierProvider`), or BLoC/Cubit
-- Routing scaffolding: GoRouter or AutoRoute (runs `build_runner` automatically)
-- Optional `flex_color_scheme` theming setup (`^8.2.0` pinned for Flutter 3.47+ compatibility)
-- Optional `LocalStorageService` using `shared_preferences`
+- State management scaffolding: Provider, Riverpod (`NotifierProvider`), Riverpod Generator (`@riverpod`), BLoC/Cubit, or Signals (`signals_flutter`)
+- Routing scaffolding: GoRouter, GoRouter Typed (`@TypedGoRoute` + `go_router_builder`), or AutoRoute (runs `build_runner` automatically)
+- Optional `flex_color_scheme` (`^8.2.0`) and `google_fonts` (`^8.0.0`) theming setup (composable or standalone)
+- Optional persistence: `LocalStorageService` (`shared_preferences`), `SecureStorageService` (`flutter_secure_storage`), and `AppDatabase` (`drift` + `drift_flutter`)
 - Optional `SizeUtils` helper for responsive design (`MediaQuery.sizeOf`)
 - Optional `flutter_dotenv` setup with `.env`, `.env.example`, `pubspec.yaml` asset registration, and `.gitignore` entries
 - Matching, passing `test/widget_test.dart` generated for every state management and routing combination
@@ -61,7 +61,10 @@ create_flutter_app my_app \
   --platforms android,ios,web \
   --description "My Flutter app" \
   --flex-color-scheme \
+  --google-fonts \
   --no-local-storage \
+  --secure-storage \
+  --no-drift \
   --no-size-utils \
   --dotenv
 ```
@@ -97,10 +100,13 @@ import 'package:create_flutter_app/create_flutter_app.dart';
 | `--org <org>` | | Organization in reverse-domain notation (e.g., `com.example`). |
 | `--platforms <list>` | `-p` | Comma-separated target platforms (`android`, `ios`, `web`, `linux`, `macos`, `windows`). |
 | `--description <text>` | `-d` | Project description passed to `flutter create --description`. |
-| `--state-management <option>` | `-s` | State management solution (`none`, `provider`, `riverpod`, `bloc`). |
-| `--routing <option>` | `-r` | Routing solution (`none`, `goRouter`, `autoRoute`). Also accepts kebab-case and snake_case aliases: `go-router`, `auto-route`, `go_router`, `auto_route`. |
-| `--[no-]flex-color-scheme` | | Include `flex_color_scheme` for theming. Defaults to `false`. |
+| `--state-management <option>` | `-s` | State management solution (`none`, `provider`, `riverpod`, `riverpodGen`/`riverpod-gen`/`riverpod_gen`, `bloc`, `signals`). |
+| `--routing <option>` | `-r` | Routing solution (`none`, `goRouter`, `goRouterTyped`, `autoRoute`). Also accepts kebab-case and snake_case aliases: `go-router`, `go-router-typed`, `auto-route`, `go_router`, `go_router_typed`, `auto_route`. |
+| `--[no-]flex-color-scheme` | | Include `flex_color_scheme` (`^8.2.0`) for theming. Defaults to `false`. |
+| `--[no-]google-fonts` | | Include `google_fonts` (`^8.0.0`) for typography theming (works standalone or with `flex_color_scheme`). Defaults to `false`. |
 | `--[no-]local-storage` | | Generate a `LocalStorageService` using `shared_preferences`. Defaults to `false`. |
+| `--[no-]secure-storage` | | Generate a `SecureStorageService` using `flutter_secure_storage`. Defaults to `false`. |
+| `--[no-]drift` | | Generate a Drift SQLite `AppDatabase` scaffold (`drift`, `drift_flutter`, `drift_dev`, `build_runner`). Defaults to `false`. |
 | `--[no-]size-utils` | | Generate a `SizeUtils` helper for responsive design. Defaults to `false`. |
 | `--[no-]dotenv` | | Generate `.env` and `.env.example` files and `flutter_dotenv` setup. Defaults to `false`. |
 
@@ -122,19 +128,28 @@ When running without flags (or with missing options and without `-y`), `create_f
   - `none`: No specific state management boilerplate.
   - `provider`: Integrates the `provider` package for simple state management.
   - `riverpod`: Sets up `flutter_riverpod` using the modern `NotifierProvider` API.
+  - `riverpodGen`: Sets up `flutter_riverpod`, `riverpod_annotation`, `riverpod_generator`, and `build_runner` with an `@riverpod` notifier.
   - `bloc`: Configures the project with `flutter_bloc` and a `CounterCubit` example.
+  - `signals`: Sets up `signals_flutter` with a reactive `counterSignal` and `SignalBuilder` widget.
 - **Routing:** Select a routing solution for navigation:
   - `none`: Basic Flutter Navigator 1.0.
   - `goRouter`: Integrates the `go_router` package for declarative routing.
+  - `goRouterTyped`: Integrates `go_router` + `go_router_builder` + `build_runner` with `@TypedGoRoute` routes (`with $HomeRoute`).
   - `autoRoute`: Integrates the `auto_route` package with `auto_route_generator` and `build_runner`, runs `build_runner` automatically during scaffolding, and configures `routerConfig: appRouter.config()`.
-    - After adding or modifying `@RoutePage()` routes, regenerate route code with:
-      ```sh
-      dart run build_runner build --delete-conflicting-outputs
-      ```
+  - After adding or modifying annotated routes, providers, or Drift tables, regenerate code with:
+    ```sh
+    dart run build_runner build --delete-conflicting-outputs
+    ```
 - **Use `flex_color_scheme` for theming:** (yes/no)
   - If `yes`, includes `flex_color_scheme` (`^8.2.0`) with a pre-configured light and dark `AppTheme`.
+- **Use `google_fonts` for typography theming:** (yes/no)
+  - If `yes`, includes `google_fonts` (`^8.0.0`) wired into `AppTheme` (composable with `flex_color_scheme` or standalone Material 3) and configures `GoogleFonts.config.allowRuntimeFetching = false` in `test/widget_test.dart`.
 - **Create a `LocalStorageService` using `shared_preferences`:** (yes/no)
   - If `yes`, generates a type-safe `LocalStorageService` wrapper around `shared_preferences`.
+- **Create a `SecureStorageService` using `flutter_secure_storage`:** (yes/no)
+  - If `yes`, generates a `SecureStorageService` wrapper around `flutter_secure_storage` for encrypted token/credential storage.
+- **Initialize Drift for local SQLite storage:** (yes/no)
+  - If `yes`, adds `drift`, `drift_flutter`, `drift_dev`, and `build_runner`, generates `lib/database/app_database.dart` with a starter table, and runs `build_runner` automatically.
 - **Initialize `SizeUtils` for responsive design:** (yes/no)
   - If `yes`, generates a `SizeUtils` helper that scales dimensions relative to a design baseline using `MediaQuery.sizeOf(context)`.
 - **Initialize `flutter_dotenv` for environment variables:** (yes/no)
